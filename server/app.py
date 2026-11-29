@@ -37,7 +37,10 @@ uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登
                                rejected 是格式不對、沒存的；uncounted 是存了但不算排行榜的（也在 accepted 裡）
     POST   /api/records        同上，多帶 "key"（瀏覽器的金鑰）就把這批紀錄記在它名下；已經有、還沒主的紀錄也歸它
     POST   /api/records/rename {"key", "from": [名字], "to": 名字}，把這把金鑰名下、角色叫 from 的紀錄改名成 to
-                               （辨識讀錯名字時，使用者在網頁上修正），回 {"renamed": 筆數}；造型跟著搬
+                               （辨識讀錯名字時，使用者在網頁上修正），回 {"renamed": 筆數}；造型跟著搬。
+                               to 已經有別的金鑰（或沒記主）的紀錄就回 409，免得改成別人的名字去改人家的造型、灌人家的排行榜
+    POST   /api/key/merge      {"key": 舊金鑰, "into": 新金鑰}，把舊金鑰名下的紀錄與造型搬到新金鑰名下，回 {"moved": 筆數}
+                               （使用者把別台電腦、別的瀏覽器的裝置代碼貼過來時，網頁先叫這個再換掉自己的金鑰）
     POST   /api/looks          {"key", "character", "look"}，設那個角色的造型；look 給 null 是拿掉。沒傳過那個角色的紀錄回 403
     POST   /api/looks/mine     {"key"}，回這把金鑰名下的角色與各自目前的造型 {"characters": [{character, look}]}
     GET    /api/leaderboard    ?days=7&limit=50，回三個個人榜（總經驗、最高效率、等級），looks 是榜上有設造型的角色各自的造型
@@ -604,6 +607,10 @@ class Busy(RuntimeError):
     """同一個瀏覽器今天傳太多快照或回報了。"""
 
 
+class Taken(RuntimeError):
+    """改名的新名字已經是別人的角色。"""
+
+
 class Store:
     """SQLite 的包裝。只有一條連線，所有讀寫排隊（量很小，不需要連線池）。"""
 
@@ -745,9 +752,15 @@ class Store:
 
         辨識把名字讀錯時（罕用字、多讀一個標點），使用者在網頁上修正，傳過的紀錄跟著改；
         只動自己名下的，別人傳的同名紀錄不碰。舊名字的造型是這把金鑰設的、新名字還沒有造型，就一起搬過去。
+        新名字已經有別的金鑰（或還沒記主）的紀錄就丟 Taken、什麼都不改：不然改成別人的名字，
+        就能拿到那個角色的造型權限，經驗也會算進人家的排行榜。
         """
         marks = ",".join("?" * len(sources))
         with self._lock:
+            if self._db.execute(
+                    "SELECT 1 FROM records WHERE character = ? AND (owner IS NULL OR owner != ?) LIMIT 1",
+                    (target, owner)).fetchone():
+                raise Taken(f"排行榜上已經有別人的「{target}」，不能改成這個名字")
             n = self._db.execute(
                 f"UPDATE records SET character = ? WHERE owner = ? AND character IN ({marks})",
                 (target, owner, *sources)).rowcount
@@ -757,6 +770,14 @@ class Store:
                     " AND NOT EXISTS (SELECT 1 FROM looks WHERE character = ?)",
                     (target, owner, *sources, target))
                 self._boards.clear()
+            self._db.commit()
+        return n
+
+    def merge_owner(self, old: str, new: str) -> int:
+        """舊金鑰名下的紀錄與造型都改記在新金鑰名下，回搬了幾筆紀錄。兩把都知道才叫得到，等於證明是同一個人。"""
+        with self._lock:
+            n = self._db.execute("UPDATE records SET owner = ? WHERE owner = ?", (new, old)).rowcount
+            self._db.execute("UPDATE looks SET owner = ? WHERE owner = ?", (new, old))
             self._db.commit()
         return n
 
@@ -1708,7 +1729,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/admin/"):
             self._admin_post(path, ip)
             return
-        if path not in ("/api/records", "/api/records/delete", "/api/records/rename", "/api/looks", "/api/looks/mine",
+        if path not in ("/api/records", "/api/records/delete", "/api/records/rename", "/api/key/merge",
+                        "/api/looks", "/api/looks/mine",
                         "/api/glyphs", "/api/snapshots", "/api/reports"):
             self._drain(MAX_BODY)
             self._error(404, "沒有這個路徑")
@@ -1791,7 +1813,18 @@ class Handler(BaseHTTPRequestHandler):
             except Invalid as err:
                 self._error(400, str(err))
                 return
-            self._json(200, {"renamed": self.store.rename(owner, sources, target)})
+            try:
+                renamed = self.store.rename(owner, sources, target)
+            except Taken as err:
+                self._error(409, str(err))
+                return
+            self._json(200, {"renamed": renamed})
+        elif path == "/api/key/merge":
+            into = owner_of(data.get("into"))
+            if into is None or into == owner:
+                self._error(400, "into 沒給、格式不對，或跟 key 一樣")
+                return
+            self._json(200, {"moved": self.store.merge_owner(owner, into)})
         elif path == "/api/looks/mine":
             self._json(200, {"characters": self.store.my_looks(owner)})
         else:

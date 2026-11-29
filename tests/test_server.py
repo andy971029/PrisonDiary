@@ -595,6 +595,30 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(board["looks"], {"o婗婗o": LOOK})
         # 沒有這個名字的紀錄：改了 0 筆，不算錯
         self.assertEqual(json.loads(post("/api/records/rename", {"key": key(1), "from": ["不存在"], "to": "x"})[2]), {"renamed": 0})
+        # 改回自己已經在用的名字可以（新名字只有自己的紀錄）
+        self.assertEqual(json.loads(post("/api/records/rename", {"key": key(1), "from": ["阿明"], "to": "o婗婗o"})[2]), {"renamed": 1})
+
+    def test_rename_cannot_take_another_browsers_character(self):
+        """改成別人的名字：整個拒絕，不能拿到那個角色的造型權限，也不能灌進人家的排行榜。"""
+        now = app.time.time() * 1000
+        post = lambda path, body: self.call("POST", path, body, {"Content-Type": "application/json"})   # noqa: E731
+        self.assertEqual(post("/api/records", {"key": key(1), "records": [
+            record(1, character="小明", startAt=now - HOUR, endAt=now)]})[0], 200)
+        self.assertEqual(post("/api/looks", {"key": key(1), "character": "小明", "look": LOOK})[0], 200)
+        self.assertEqual(post("/api/records", {"key": key(2), "records": [
+            record(2, character="壞人", startAt=now - HOUR, endAt=now)]})[0], 200)
+
+        status, _headers, raw = post("/api/records/rename", {"key": key(2), "from": ["壞人"], "to": "小明"})
+        self.assertEqual(status, 409)
+        self.assertIn("小明", json.loads(raw)["error"])
+        rows = dict(self.store._db.execute("SELECT uid, character FROM records").fetchall())
+        self.assertEqual(rows, {uid(1): "小明", uid(2): "壞人"})
+        self.assertEqual(post("/api/looks", {"key": key(2), "character": "小明", "look": None})[0], 403)
+        self.assertEqual(json.loads(self.call("GET", "/api/leaderboard")[2])["looks"], {"小明": LOOK})
+
+        # 沒記主的舊紀錄也當作別人的
+        self.store._db.execute("UPDATE records SET owner = NULL WHERE uid = ?", (uid(1),))
+        self.assertEqual(post("/api/records/rename", {"key": key(2), "from": ["壞人"], "to": "小明"})[0], 409)
 
         bad = [
             {"from": ["o媚如o"], "to": "x"}, {"key": "nope", "from": ["a"], "to": "b"},
@@ -605,6 +629,30 @@ class HttpTest(unittest.TestCase):
         ]
         for body in bad:
             self.assertEqual(post("/api/records/rename", body)[0], 400, body)
+
+    def test_key_merge_moves_records_and_looks(self):
+        """貼上別台電腦的裝置代碼：舊金鑰的紀錄與造型歸到新金鑰，之後改名成那台的角色就不會被擋。"""
+        now = app.time.time() * 1000
+        post = lambda path, body: self.call("POST", path, body, {"Content-Type": "application/json"})   # noqa: E731
+        self.assertEqual(post("/api/records", {"key": key(1), "records": [
+            record(1, character="小明", startAt=now - HOUR, endAt=now)]})[0], 200)
+        self.assertEqual(post("/api/records", {"key": key(2), "records": [
+            record(2, character="小朋", startAt=now - HOUR, endAt=now)]})[0], 200)
+        self.assertEqual(post("/api/looks", {"key": key(2), "character": "小朋", "look": LOOK})[0], 200)
+        self.assertEqual(post("/api/records/rename", {"key": key(2), "from": ["小朋"], "to": "小明"})[0], 409)
+
+        status, _headers, raw = post("/api/key/merge", {"key": key(2), "into": key(1)})
+        self.assertEqual((status, json.loads(raw)), (200, {"moved": 1}))
+        self.assertEqual(self.store._db.execute("SELECT owner FROM looks").fetchone()[0], app.owner_of(key(1)))
+        self.assertEqual(json.loads(post("/api/looks/mine", {"key": key(2)})[2]), {"characters": []})
+        status, _headers, raw = post("/api/records/rename", {"key": key(1), "from": ["小朋"], "to": "小明"})
+        self.assertEqual((status, json.loads(raw)), (200, {"renamed": 1}))
+        # 舊金鑰已經沒東西：再搬一次是 0 筆
+        self.assertEqual(json.loads(post("/api/key/merge", {"key": key(2), "into": key(1)})[2]), {"moved": 0})
+
+        for body in ({"key": key(1)}, {"key": key(1), "into": key(1)}, {"key": key(1), "into": "nope"},
+                     {"into": key(1)}):
+            self.assertEqual(post("/api/key/merge", body)[0], 400, body)
 
     def test_looks_over_http(self):
         now = app.time.time() * 1000

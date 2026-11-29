@@ -253,6 +253,8 @@
   .field output { font: 700 13px var(--mono); color: var(--accent); min-width: 64px; }
   .field button { padding: 4px 12px; font-size: 13px; }
   dialog.settings .note { margin-top: 6px; }
+  .key-row input { flex: 1; min-width: 0; font: 500 13px var(--mono); padding: 4px 6px;
+    color: var(--ink); background: var(--ground); border: 1px solid var(--line); border-radius: 2px; }
   .opt { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-left: 12px; }
   .opt select { flex: 1; min-width: 0; font: 500 14px var(--body); padding: 4px 6px;
     color: var(--ink); background: var(--ground); border: 1px solid var(--line); border-radius: 2px; }
@@ -1114,7 +1116,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.53.0</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.54.0</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1547,6 +1549,20 @@
   </div>
   <label class="field"><span>警示時長</span><input type="number" id="set-alert" min="1" max="30" step="1" required> 秒</label>
   </div>
+  <div id="set-key-box">
+  <h3 title="排行榜靠這組代碼認出是同一個人。換電腦、換瀏覽器或開無痕視窗都會拿到新的代碼；在新的地方貼上原本的代碼，兩邊就算同一個人，可以修正同一個角色的名字、設定造型。">裝置代碼</h3>
+  <p class="note">換電腦或瀏覽器時貼上原本的代碼。代碼等於你的身分，不要給別人。</p>
+  <div class="opt key-row">
+    <input type="password" id="set-key" readonly aria-label="這個瀏覽器的裝置代碼">
+    <button type="button" id="set-key-show" class="secondary">顯示</button>
+    <button type="button" id="set-key-copy" class="secondary">複製</button>
+  </div>
+  <div class="opt key-row">
+    <input id="set-key-in" autocomplete="off" spellcheck="false" placeholder="貼上另一台電腦或瀏覽器的代碼" aria-label="要改用的裝置代碼">
+    <button type="button" id="set-key-use" class="secondary">改用</button>
+  </div>
+  <p class="note" id="set-key-status" role="status" hidden></p>
+  </div>
   <div class="btns">
     <button id="set-default" class="secondary lead">恢復預設</button>
     <button id="set-cancel" class="secondary">取消</button>
@@ -1602,6 +1618,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.54.0", "date": "2026-11-30", "notes": ["設定裡新增「裝置代碼」：換電腦、換瀏覽器或用無痕視窗時，貼上原本的代碼就能繼續修正同一個角色的名字、設定造型。", "修正角色名字時，不能改成排行榜上別人的角色名字。"]},
   {"v": "0.53.0", "date": "2026-11-29", "notes": ["新增公告：有新版本或作者發了新公告時，開網頁會先跳出來，看過的就不再顯示。", "點標題旁的版本號，可以隨時再看所有公告與每一版的修正內容。"]},
   {"v": "0.52.0", "date": "2026-11-29", "notes": ["排行榜後端多了作者用的後臺，方便追查讀錯的紀錄；網頁這邊沒有變化。"]},
   {"v": "0.51.4", "date": "2026-11-27", "notes": ["經驗值偶爾多讀一位數字時，速率會暴衝到每小時幾十億；現在這種讀數會直接剔除。"]},
@@ -2308,10 +2325,11 @@ function recordUid(r) {
 
 // 金鑰不是登入，只用來決定誰能幫一個角色設排行榜造型（傳過那個角色紀錄的瀏覽器才行）。
 // 清掉網站資料就換一把新的；存不了（瀏覽器不給用 localStorage）就回 null，紀錄照樣傳，只是設不了造型。
+const SYNC_KEY_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 function syncKey() {
   try {
     let key = localStorage.getItem(SYNC_KEY_KEY);
-    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(key || "")) {
+    if (!SYNC_KEY_RE.test(key || "")) {
       key = crypto.randomUUID();
       localStorage.setItem(SYNC_KEY_KEY, key);
     }
@@ -2930,7 +2948,10 @@ async function saveNameFix() {
     try {
       await lookApi("/api/records/rename", { from: sent, to: target });
     } catch (err) {
-      status.textContent = `排行榜上的紀錄改不了名：${err.message}。稍後再試一次。`;
+      // 409：新名字是別的金鑰的角色。同一個人換了電腦或瀏覽器的話，貼上原本的裝置代碼就能改
+      status.textContent = err.status === 409
+        ? `${err.message}。如果那是你在別台電腦或別的瀏覽器的角色，先到「設定 → 裝置代碼」貼上那邊的代碼再改。`
+        : `排行榜上的紀錄改不了名：${err.message}。稍後再試一次。`;
       btn.disabled = false;
       return;
     }
@@ -5877,7 +5898,7 @@ async function lookApi(path, body = {}) {
   if (!key) throw new Error("瀏覽器不讓網站存資料，沒辦法認出這個瀏覽器");
   const res = await fetch(syncApi + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, ...body }) });
   const out = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(out.error || `HTTP ${res.status}`), { status: res.status });
   return out;
 }
 function dollRankRender() {
@@ -6657,7 +6678,61 @@ $("set-preview").addEventListener("click", () => playSound($("set-sound-pick").v
 
 $("settings").addEventListener("click", () => {
   fillSettings(prefs);
+  fillKeyBox();
   $("settings-dlg").showModal();
+});
+
+// 裝置代碼（金鑰）：顯示、複製、改用別台的。改用時先請後端把這個瀏覽器原本的紀錄與造型搬到新代碼名下，
+// 搬成功才換掉；搬不成就不換，免得原本傳的紀錄留在找不回來的舊代碼下。
+function fillKeyBox() {
+  $("set-key-box").hidden = !uploadOn;
+  $("set-key").value = syncKey() || "";
+  $("set-key").type = "password";
+  $("set-key-show").textContent = "顯示";
+  $("set-key-in").value = "";
+  $("set-key-status").hidden = true;
+}
+function keyNote(text) {
+  $("set-key-status").textContent = text;
+  $("set-key-status").hidden = !text;
+}
+$("set-key-show").addEventListener("click", () => {
+  const show = $("set-key").type === "password";
+  $("set-key").type = show ? "text" : "password";
+  $("set-key-show").textContent = show ? "隱藏" : "顯示";
+});
+$("set-key-copy").addEventListener("click", async () => {
+  try {
+    await Promise.race([navigator.clipboard.writeText($("set-key").value), new Promise((_, no) => setTimeout(no, 1000))]);
+    keyNote("已複製。到另一台電腦或瀏覽器打開設定，貼在下面那一格按「改用」。");
+  } catch {
+    $("set-key").type = "text";
+    $("set-key-show").textContent = "隱藏";
+    $("set-key").select();
+    keyNote("瀏覽器不讓網頁複製，請自己選起來複製。");
+  }
+});
+$("set-key-use").addEventListener("click", async () => {
+  const next = $("set-key-in").value.trim().toLowerCase();
+  const now = syncKey();
+  if (!SYNC_KEY_RE.test(next)) { keyNote("代碼格式不對，請貼上完整的一串（像 1a2b3c4d-…）。"); return; }
+  if (!now) { keyNote("瀏覽器不讓網站存資料，沒辦法換代碼。"); return; }
+  if (next === now) { keyNote("這就是這個瀏覽器現在的代碼。"); return; }
+  const btn = $("set-key-use");
+  btn.disabled = true;
+  keyNote("換代碼中…");
+  try {
+    const out = await lookApi("/api/key/merge", { into: next });
+    localStorage.setItem(SYNC_KEY_KEY, next);
+    if (syncKey() !== next) throw new Error("瀏覽器沒把新代碼存起來");
+    fillKeyBox();
+    keyNote(`已改用這組代碼${out.moved ? `，這個瀏覽器原本傳的 ${out.moved} 筆紀錄也歸到它名下` : ""}。`);
+    log("裝置代碼已換成另一台的，兩邊現在算同一個人。");
+  } catch (err) {
+    keyNote(`換不了：${err.message}。稍後再試一次。`);
+  } finally {
+    btn.disabled = false;
+  }
 });
 $("set-default").addEventListener("click", () => fillSettings(DEFAULT_SETTINGS));
 $("set-cancel").addEventListener("click", () => $("settings-dlg").close());
