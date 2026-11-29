@@ -1116,7 +1116,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.54.1</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.54.2</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1547,7 +1547,6 @@
     <input type="range" id="set-volume" min="0" max="100" step="5" aria-label="音量">
     <output id="set-volume-val"></output>
   </div>
-  <label class="field"><span>警示時長</span><input type="number" id="set-alert" min="1" max="30" step="1" required> 秒</label>
   </div>
   <div id="set-key-box">
   <h3 title="排行榜靠這組代碼認出是同一個人。換電腦、換瀏覽器或開無痕視窗都會拿到新的代碼；在新的地方貼上原本的代碼，兩邊就算同一個人，可以修正同一個角色的名字、設定造型。">裝置代碼</h3>
@@ -1618,6 +1617,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.54.2", "date": "2026-11-30", "notes": ["設定拿掉「警示時長」，只留「警示倒數」：快結束時的閃爍與音效會從倒數到設定秒數開始，一直提醒到祈禱結束。"]},
   {"v": "0.54.1", "date": "2026-11-30", "notes": ["圖鑑資料更新到最新的遊戲客戶端。"]},
   {"v": "0.54.0", "date": "2026-11-30", "notes": ["設定裡新增「裝置代碼」：換電腦、換瀏覽器或用無痕視窗時，貼上原本的代碼就能繼續修正同一個角色的名字、設定造型。", "修正角色名字時，不能改成排行榜上別人的角色名字。"]},
   {"v": "0.53.0", "date": "2026-11-29", "notes": ["新增公告：有新版本或作者發了新公告時，開網頁會先跳出來，看過的就不再顯示。", "點標題旁的版本號，可以隨時再看所有公告與每一版的修正內容。"]},
@@ -1652,13 +1652,12 @@ const PYODIDE_BASE = "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/";
 const SETTINGS_KEY = "mapleexp.settings.v1";
 const DEFAULT_SETTINGS = {
   intervalSec: 1, idleSec: 10,
-  warnSec: 10, alertSec: 10,
+  warnSec: 10,
   flashOn: true, flashColor: "#fff200", soundOn: true, sound: "three-tone", volume: 80,
   prayerOn: true,           // 關掉就完全不找祈禱圖示，省效能
   prayerAlertOn: true,      // 祈禱鈕切換；不在設定對話框裡
 };
-// 警示時長的上限是警示倒數，另外在 normalizeSettings 裡夾。
-const SETTING_LIMITS = { intervalSec: [1, 10], idleSec: [0, 600], warnSec: [1, 30], alertSec: [1, 30], volume: [0, 100] };
+const SETTING_LIMITS = { intervalSec: [1, 10], idleSec: [0, 600], warnSec: [1, 30], volume: [0, 100] };
 const FLASH_COLORS = [
   ["#880015", "深紅"], ["#ed1c24", "紅"], ["#ff7f27", "橙"], ["#fff200", "黃"],
   ["#22b14c", "綠"], ["#00a2e8", "天藍"], ["#3f48cc", "靛藍"], ["#a349a4", "紫"],
@@ -6614,7 +6613,6 @@ function normalizeSettings(raw) {
     else if (key === "flashColor") out[key] = FLASH_COLORS.some(([c]) => c === value) ? value : fallback;
     else if (key === "sound") out[key] = SOUNDS.some(([id]) => id === value) ? value : fallback;
   }
-  out.alertSec = Math.min(out.alertSec, out.warnSec);
   return out;
 }
 
@@ -6642,7 +6640,6 @@ function fillSettings(values) {
   $("set-interval").value = values.intervalSec;
   $("set-idle").value = values.idleSec;
   $("set-warn").value = values.warnSec;
-  $("set-alert").value = values.alertSec;
   $("set-flash").checked = values.flashOn;
   $("set-color").value = values.flashColor;
   $("set-sound").checked = values.soundOn;
@@ -6652,11 +6649,8 @@ function fillSettings(values) {
   syncSettingsForm();
 }
 
-// 對話框內的連動：警示時長不超過警示倒數、關掉的警示方式把選單反灰。
+// 對話框內的連動：關掉的警示方式把選單反灰。
 function syncSettingsForm() {
-  const warn = clampSetting("warnSec", $("set-warn").value);
-  $("set-alert").max = warn;
-  if (Number($("set-alert").value) > warn) $("set-alert").value = warn;
   $("set-color-chip").style.background = $("set-color").value;
   $("set-prayer-opts").hidden = !$("set-prayer").checked;     // 關掉辨識就把其他祈禱設定藏起來
   $("set-color").disabled = !$("set-flash").checked;
@@ -6742,7 +6736,6 @@ $("set-save").addEventListener("click", () => {
     intervalSec: $("set-interval").value,
     idleSec: $("set-idle").value,
     warnSec: $("set-warn").value,
-    alertSec: $("set-alert").value,
     flashOn: $("set-flash").checked,
     flashColor: $("set-color").value,
     soundOn: $("set-sound").checked,
@@ -6805,14 +6798,14 @@ function prayerState(now = performance.now()) {
   const { status, remaining: base, at } = prayerInfo;
   const remaining = status === "counting" && base != null ? Math.max(0, base - (now - at) / 1000) : null;
   const shown = remaining === null ? null : Math.floor(remaining);   // 跟遊戲一樣無條件捨去
-  // 警示從數字跳到 warnSec 的那一刻開始、持續 alertSec 秒；buff 沒了也警示。
+  // 警示從數字跳到 warnSec 的那一刻開始、持續 warnSec 秒（大約到歸零）；buff 沒了也警示。
   const warn = status === "expired" || (shown !== null && shown <= prefs.warnSec);
   // 校正後又回到警示倒數以上（之前那次是誤讀），這一輪的警示就還沒用掉；留 2 秒緩衝，
   // 免得剛好在門檻上被校正來回推，同一輪響兩次。
   if (!warn && shown !== null && shown > prefs.warnSec + 2) prayerAlertAt = null;
   if (warn && prayerAlertAt === null) prayerAlertAt = now;
   const since = prayerAlertAt === null ? Infinity : now - prayerAlertAt;
-  const alert = prefs.prayerAlertOn && warn && since < prefs.alertSec * 1000;
+  const alert = prefs.prayerAlertOn && warn && since < prefs.warnSec * 1000;
   const text = prayerText(status, shown);
   return {
     status,
