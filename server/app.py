@@ -6,7 +6,11 @@
 沒有登入也沒有帳號：一筆紀錄只靠網頁給的 uid 辨認，內容不比對。網頁每次開啟都會把手上的
 紀錄整批重傳，已經有的 uid 不會再存一次（uid 是網頁從紀錄內容算出來的指紋，同一筆永遠同一個）。
 活躍不滿 10 分鐘的紀錄不收（網頁也不會傳）。收下的紀錄不會因為使用者在網頁上刪掉而消失：沒有對外的刪除功能，要拿掉只能直接改資料檔。
-uid 與上傳者的 IP 只存不對外，任何回應裡都不會出現。
+uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登入後臺（/admin）才看得到。
+
+後臺：一組帳號密碼存在資料檔的 admin 表（只有一列，帳號明文、密碼存 SHA-256），用
+`python3 app.py --set-admin 帳號` 設定。登入後可以看原始紀錄列表、使用者（瀏覽器金鑰）／角色／IP 清單。
+登入狀態只放在記憶體（重開服務要重登）；同一個 IP 15 分鐘內登入失敗 5 次就暫時鎖住。
 
 每個瀏覽器有一把自己產生的金鑰，上傳紀錄時帶著；這裡記下每筆紀錄是哪把金鑰傳的（只存雜湊）。
 它不是登入，只用來決定誰能幫一個角色設排行榜上的造型：傳過那個角色紀錄的金鑰都可以，
@@ -47,6 +51,11 @@ uid 與上傳者的 IP 只存不對外，任何回應裡都不會出現。
                                relayed 是有沒有設 Discord（轉發在背景做，失敗只寫 log）
     GET    /api/health         {"ok": true, "records": 筆數, "counted": 算進排行榜的筆數}
     GET    /                   轉去網站的排行榜頁籤
+    GET    /admin              後臺頁面；以下 /admin/api/ 開頭的除了登入都要先登入（cookie）
+    POST   /admin/api/login    {"username", "password"}，對了回 {"ok": true} 並設 cookie
+    POST   /admin/api/logout
+    GET    /admin/api/records  ?q=&character=&ip=&owner=&status=counted|uncounted&limit=100&offset=0，原始紀錄
+    GET    /admin/api/people   ?by=owner|character|ip，依使用者、角色或 IP 彙整
     POST   /api/records/delete、DELETE /api/records/<uid>
                                舊版網頁刪紀錄時會叫的；現在不刪了，照樣回 204，舊網頁才不會卡著一直重試
 """
@@ -56,7 +65,9 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import getpass
 import hashlib
+import hmac
 import ipaddress
 import json
 import math
@@ -69,6 +80,7 @@ import sys
 import threading
 import time
 import urllib.request
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -122,6 +134,14 @@ MAX_EXP = 10 ** 13
 # 每小時經驗超過這個量的紀錄不算排行榜：一定是經驗值讀錯位數（2026-11 有一筆每小時 44 億）。
 # 目前真的最高大約每小時 170 萬，經典版高等級也遠不到這個數，留很大的餘裕。
 MAX_RATE_PER_HOUR = 30_000_000
+
+ADMIN_COOKIE = "pd_admin"
+ADMIN_SESSION_SEC = 12 * 3600     # 登入一次能用多久
+ADMIN_MAX_SESSIONS = 20
+ADMIN_FAIL_LIMIT = 5              # 同一個 IP 在 ADMIN_FAIL_WINDOW 內登入失敗幾次就鎖住
+ADMIN_FAIL_WINDOW = 15 * 60
+ADMIN_MAX_BODY = 4096
+ADMIN_PAGE_LIMIT = 500
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS records (
@@ -183,6 +203,12 @@ CREATE TABLE IF NOT EXISTS looks (
     ip         TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS admin (
+    id              INTEGER PRIMARY KEY CHECK (id = 1),   -- 只有一組帳號
+    username        TEXT NOT NULL,                        -- 明文
+    password_sha256 TEXT NOT NULL,                        -- 密碼的 SHA-256（十六進位）
+    updated_at      INTEGER NOT NULL
+);
 """
 
 
@@ -473,6 +499,68 @@ def owner_of(key: object) -> str | None:
     return hashlib.sha256(key.encode("ascii")).hexdigest()
 
 
+def hash_password(password: str) -> str:
+    """後臺密碼存的樣子：UTF-8 的 SHA-256，十六進位。"""
+    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+
+
+class AdminSessions:
+    """後臺的登入狀態與登入失敗次數，只放在記憶體。cookie 裡是隨機的 token，這裡只存它的雜湊。"""
+
+    def __init__(self, ttl: float = ADMIN_SESSION_SEC, fail_limit: int = ADMIN_FAIL_LIMIT,
+                 fail_window: float = ADMIN_FAIL_WINDOW) -> None:
+        self.ttl = ttl
+        self.fail_limit = fail_limit
+        self.fail_window = fail_window
+        self._lock = threading.Lock()
+        self._sessions: dict[str, float] = {}
+        self._fails: dict[str, list[float]] = {}
+
+    @staticmethod
+    def _digest(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    def locked(self, ip: str, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            recent = [t for t in self._fails.get(ip, []) if now - t < self.fail_window]
+            if recent:
+                self._fails[ip] = recent
+            else:
+                self._fails.pop(ip, None)
+            return len(recent) >= self.fail_limit
+
+    def fail(self, ip: str, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            if len(self._fails) > 10_000:
+                self._fails.clear()
+            self._fails.setdefault(ip, []).append(now)
+
+    def open(self, now: float | None = None) -> str:
+        now = time.monotonic() if now is None else now
+        token = secrets.token_urlsafe(32)
+        with self._lock:
+            self._sessions = {k: v for k, v in self._sessions.items() if v > now}
+            while len(self._sessions) >= ADMIN_MAX_SESSIONS:
+                self._sessions.pop(min(self._sessions, key=self._sessions.get))
+            self._sessions[self._digest(token)] = now + self.ttl
+        return token
+
+    def valid(self, token: str | None, now: float | None = None) -> bool:
+        if not token:
+            return False
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            expires = self._sessions.get(self._digest(token))
+            return expires is not None and expires > now
+
+    def close(self, token: str | None) -> None:
+        if token:
+            with self._lock:
+                self._sessions.pop(self._digest(token), None)
+
+
 class Full(RuntimeError):
     """資料檔或磁碟滿了，不再收新紀錄。"""
 
@@ -736,6 +824,109 @@ class Store:
             self._db.executemany("DELETE FROM snapshots WHERE code = ?", [(c,) for c in doomed])
             self._db.commit()
 
+    # ------------------------------------------------------------ 後臺
+    def set_admin(self, username: str, password: str, now_ms: int | None = None) -> None:
+        """設定後臺唯一的一組帳號密碼（已經有就蓋掉）。帳號存明文，密碼存 SHA-256。"""
+        username = username.strip()
+        if not username or len(username) > 64 or any(ord(ch) < 32 for ch in username):
+            raise ValueError("帳號要是 1 到 64 個字、不能有控制字元")
+        if not password:
+            raise ValueError("密碼是空的")
+        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO admin (id, username, password_sha256, updated_at) VALUES (1, ?, ?, ?)"
+                " ON CONFLICT (id) DO UPDATE SET username = excluded.username,"
+                " password_sha256 = excluded.password_sha256, updated_at = excluded.updated_at",
+                (username, hash_password(password), now_ms))
+            self._db.commit()
+
+    def check_admin(self, username: str, password: str) -> bool:
+        with self._lock:
+            row = self._db.execute("SELECT username, password_sha256 FROM admin WHERE id = 1").fetchone()
+        if not row:
+            return False
+        # 兩個都比完才回，帳號錯跟密碼錯花的時間一樣
+        same_user = hmac.compare_digest(row[0].encode("utf-8"), username.encode("utf-8"))
+        same_password = hmac.compare_digest(row[1], hash_password(password))
+        return same_user and same_password
+
+    def has_admin(self) -> bool:
+        with self._lock:
+            return self._db.execute("SELECT 1 FROM admin WHERE id = 1").fetchone() is not None
+
+    def admin_records(self, *, q: str = "", character: str = "", ip: str = "", owner: str = "",
+                      status: str = "", limit: int = 100, offset: int = 0) -> dict:
+        """原始紀錄，最新收到的在前。q 比對角色、地圖、職業、uid 的一部分；owner 給 "-" 是沒有金鑰的。"""
+        where, args = [], []
+        if q:
+            like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            where.append("(character LIKE ? ESCAPE '\\' OR map_name LIKE ? ESCAPE '\\'"
+                         " OR job LIKE ? ESCAPE '\\' OR uid LIKE ? ESCAPE '\\')")
+            args += [like] * 4
+        if character:
+            where.append("character = ?")
+            args.append(character)
+        if ip:
+            where.append("ip = ?")
+            args.append(ip)
+        if owner == "-":
+            where.append("owner IS NULL")
+        elif owner:
+            where.append("owner = ?")
+            args.append(owner)
+        if status == "counted":
+            where.append("status = ''")
+        elif status == "uncounted":
+            where.append("status <> ''")
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        cols = ("uid", "character", "job", "level", "map_id", "map_name", "start_at", "end_at", "cum_net",
+                "active_sec", "idle_sec", "ip", "received_at", "owner", "status")
+        with self._lock:
+            total = self._db.execute(f"SELECT COUNT(*) FROM records{clause}", args).fetchone()[0]
+            rows = self._db.execute(
+                f"SELECT {', '.join(cols)} FROM records{clause}"
+                " ORDER BY received_at DESC, end_at DESC, uid LIMIT ? OFFSET ?",
+                (*args, limit, offset)).fetchall()
+        return {"total": total, "rows": [dict(zip(cols, row)) for row in rows]}
+
+    def admin_people(self, by: str) -> list[dict]:
+        """依使用者（瀏覽器金鑰的雜湊；沒有金鑰的是空字串）、角色或 IP 彙整紀錄，最近有上傳的在前。"""
+        if by not in ("owner", "character", "ip"):
+            raise ValueError(by)
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT character, job, level, owner, ip, received_at, cum_net, status FROM records ORDER BY end_at"
+            ).fetchall()
+        groups: dict[str, dict] = {}
+        for character, job, level, owner, ip, received, exp, status in rows:
+            key = {"owner": owner or "", "character": character, "ip": ip}[by]
+            g = groups.get(key)
+            if g is None:
+                g = groups[key] = {"key": key, "records": 0, "counted": 0, "exp": 0, "job": "", "level": None,
+                                   "characters": set(), "owners": set(), "ips": set(),
+                                   "firstSeen": received, "lastSeen": received}
+            g["records"] += 1
+            g["exp"] += exp
+            if not status:
+                g["counted"] += 1
+            if job:
+                g["job"] = job          # 照 end_at 排，最後留下的是最近一筆的職業
+            if level is not None and (g["level"] is None or level > g["level"]):
+                g["level"] = level
+            g["characters"].add(character)
+            g["owners"].add(owner or "")
+            g["ips"].add(ip)
+            g["firstSeen"] = min(g["firstSeen"], received)
+            g["lastSeen"] = max(g["lastSeen"], received)
+        out = []
+        for g in groups.values():
+            for name in ("characters", "owners", "ips"):
+                g[name] = sorted(g[name])
+            out.append(g)
+        out.sort(key=lambda g: (-g["lastSeen"], g["key"]))
+        return out
+
     def count(self, *, counted: bool = False) -> int:
         with self._lock:
             where = " WHERE status = ''" if counted else ""
@@ -966,6 +1157,288 @@ def client_ip(peer: str, headers) -> str:
     return peer
 
 
+ADMIN_PAGE = r"""<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>服刑日誌後臺</title>
+<style nonce="{{nonce}}">
+:root{--bg:#f5f6f8;--fg:#1d2330;--mute:#6b7280;--line:#e0e4ea;--card:#fff;--accent:#2f6fdf;--accent-fg:#fff;--bad:#c2410c;--hover:#eef3fc}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--fg:#e4e7ec;--mute:#949cab;--line:#2a3039;--card:#1a1e25;--accent:#6e9eff;--accent-fg:#0d1320;--bad:#fb923c;--hover:#222a36}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,"Microsoft JhengHei","PingFang TC",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;gap:10px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--card);flex-wrap:wrap}
+header h1{font-size:15px;margin:0 10px 0 0;font-weight:650}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{border:0;background:none;padding:6px 12px;border-radius:6px;color:var(--mute)}
+nav button.on{background:var(--hover);color:var(--fg);font-weight:600}
+.spacer{flex:1}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 16px 16px;gap:10px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+button{cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.chip{display:inline-flex;gap:6px;align-items:center;background:var(--hover);border-radius:999px;padding:2px 4px 2px 10px}
+.chip button{border:0;background:none;padding:0 6px;color:var(--mute)}
+.info{color:var(--mute)}
+.wrap{position:relative;flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.wrap.loading::after{content:"載入中…";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--card) 70%,transparent);color:var(--mute)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:5px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;vertical-align:top}
+th{position:sticky;top:0;background:var(--card);color:var(--mute);font-weight:600;z-index:1}
+tr:hover td{background:var(--hover)}
+td.num{text-align:right}
+td.list{white-space:normal;min-width:160px;max-width:420px}
+.f{color:var(--accent);cursor:pointer}
+.f:hover{text-decoration:underline}
+.bad{color:var(--bad)}
+.mute{color:var(--mute)}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.empty{padding:40px;text-align:center;color:var(--mute)}
+#login{margin:14vh auto 0;width:min(320px,calc(100% - 32px));display:grid;gap:10px;background:var(--card);padding:24px;border:1px solid var(--line);border-radius:10px}
+#login h1{font-size:16px;margin:0 0 4px}
+#login .err{color:var(--bad);min-height:1.5em;margin:0}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<form id="login" class="hidden" autocomplete="on">
+  <h1>服刑日誌後臺</h1>
+  <input id="user" name="username" placeholder="帳號" autocomplete="username" required>
+  <input id="pass" name="password" type="password" placeholder="密碼" autocomplete="current-password" required>
+  <button class="primary" type="submit">登入</button>
+  <p class="err" id="loginErr"></p>
+</form>
+<header id="top" class="hidden">
+  <h1>服刑日誌後臺</h1>
+  <nav id="tabs">
+    <button data-tab="records" class="on">原始資料</button>
+    <button data-tab="owner">使用者</button>
+    <button data-tab="character">角色</button>
+    <button data-tab="ip">IP</button>
+  </nav>
+  <span class="spacer"></span>
+  <button id="logout">登出</button>
+</header>
+<main id="app" class="hidden">
+  <div class="bar" id="recordBar">
+    <input id="q" type="search" placeholder="搜尋角色、地圖、職業、uid">
+    <select id="status">
+      <option value="">全部</option>
+      <option value="counted">算排行榜</option>
+      <option value="uncounted">不算的</option>
+    </select>
+    <span id="chips"></span>
+    <span class="spacer"></span>
+    <span class="info" id="range"></span>
+    <button id="prev">上一頁</button>
+    <button id="next">下一頁</button>
+  </div>
+  <div class="bar hidden" id="peopleBar">
+    <input id="pq" type="search" placeholder="篩選">
+    <span class="spacer"></span>
+    <span class="info" id="pcount"></span>
+  </div>
+  <div class="wrap" id="wrap"></div>
+</main>
+<script nonce="{{nonce}}">
+"use strict";
+const $ = (s) => document.querySelector(s);
+const PAGE = 100;
+const state = { tab: "records", offset: 0, total: 0, q: "", status: "", character: "", ip: "", owner: "", people: [] };
+const LABEL = { character: "角色", ip: "IP", owner: "使用者" };
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") node.className = v;
+    else if (k === "title") node.title = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid != null) node.append(kid instanceof Node ? kid : String(kid));
+  return node;
+}
+const pad = (n) => String(n).padStart(2, "0");
+function when(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+const num = (n) => (n == null ? "" : Math.round(n).toLocaleString("zh-TW"));
+const mins = (sec) => (sec / 60).toFixed(1);
+const short = (h) => (h ? h.slice(0, 10) : "（沒有金鑰）");
+
+function filterLink(kind, value, text) {
+  return el("span", { class: "f" + (kind === "owner" ? " mono" : ""), title: `只看這個${LABEL[kind]}的紀錄`,
+    onclick: () => {
+      state.character = state.ip = state.owner = "";
+      state[kind] = kind === "owner" && !value ? "-" : value;
+      state.offset = 0;
+      switchTab("records");
+    } },
+    text ?? value);
+}
+function joinLinks(kind, values, fmt) {
+  const out = el("span");
+  values.forEach((v, i) => { if (i) out.append("、"); out.append(filterLink(kind, v, fmt ? fmt(v) : v)); });
+  return out;
+}
+
+async function api(path, opts) {
+  const res = await fetch(path, Object.assign({ credentials: "same-origin" }, opts || {}));
+  if (res.status === 401 && !path.endsWith("/login")) { showLogin(); throw new Error("login"); }
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
+  return data;
+}
+
+function showLogin() {
+  $("#top").classList.add("hidden"); $("#app").classList.add("hidden");
+  $("#login").classList.remove("hidden"); $("#pass").value = ""; $("#user").focus();
+}
+function showApp() {
+  $("#login").classList.add("hidden");
+  $("#top").classList.remove("hidden"); $("#app").classList.remove("hidden");
+  load();
+}
+
+$("#login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#loginErr").textContent = "";
+  try {
+    await api("/admin/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("#user").value, password: $("#pass").value }) });
+    showApp();
+  } catch (err) { $("#loginErr").textContent = err.message; $("#pass").select(); }
+});
+$("#logout").addEventListener("click", async () => {
+  try { await api("/admin/api/logout", { method: "POST" }); } catch (_) {}
+  showLogin();
+});
+
+function switchTab(tab) {
+  state.tab = tab;
+  for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.tab === tab);
+  $("#recordBar").classList.toggle("hidden", tab !== "records");
+  $("#peopleBar").classList.toggle("hidden", tab === "records");
+  $("#pq").value = "";
+  load();
+}
+for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => switchTab(b.dataset.tab));
+
+let typing;
+$("#q").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { state.q = $("#q").value.trim(); state.offset = 0; load(); }, 300); });
+$("#status").addEventListener("change", () => { state.status = $("#status").value; state.offset = 0; load(); });
+$("#prev").addEventListener("click", () => { state.offset = Math.max(0, state.offset - PAGE); load(); });
+$("#next").addEventListener("click", () => { state.offset += PAGE; load(); });
+$("#pq").addEventListener("input", () => renderPeople());
+
+function table(head, rows) {
+  if (!rows.length) return el("div", { class: "empty" }, "沒有資料");
+  const t = el("table", {}, el("thead", {}, el("tr", {}, ...head.map(([text, cls]) => el("th", { class: cls || "" }, text)))));
+  const body = el("tbody");
+  for (const cells of rows) body.append(el("tr", {}, ...cells.map(([v, cls, title]) => el("td", { class: cls || "", title: title || "" }, v))));
+  t.append(body);
+  return t;
+}
+
+let seq = 0;
+async function load() {
+  const mine = ++seq;
+  const wrap = $("#wrap");
+  wrap.classList.add("loading");
+  try {
+    if (state.tab === "records") {
+      const p = new URLSearchParams({ limit: PAGE, offset: state.offset });
+      for (const k of ["q", "status", "character", "ip", "owner"]) if (state[k]) p.set(k, state[k]);
+      const data = await api("/admin/api/records?" + p);
+      if (mine !== seq) return;
+      state.total = data.total;
+      renderRecords(data.rows);
+    } else {
+      const data = await api("/admin/api/people?by=" + state.tab);
+      if (mine !== seq) return;
+      state.people = data.rows;
+      renderPeople();
+    }
+  } catch (err) {
+    if (mine === seq && err.message !== "login") wrap.replaceChildren(el("div", { class: "empty bad" }, err.message));
+  } finally {
+    if (mine === seq) wrap.classList.remove("loading");
+  }
+}
+
+function renderChips() {
+  const chips = $("#chips");
+  chips.replaceChildren();
+  for (const k of ["character", "ip", "owner"]) {
+    if (!state[k]) continue;
+    const text = k === "owner" ? short(state[k] === "-" ? "" : state[k]) : state[k];
+    chips.append(el("span", { class: "chip" }, `${LABEL[k]}：${text}`,
+      el("button", { title: "拿掉這個條件", onclick: () => { state[k] = ""; state.offset = 0; load(); } }, "×")), " ");
+  }
+}
+
+function renderRecords(rows) {
+  renderChips();
+  const from = rows.length ? state.offset + 1 : 0;
+  $("#range").textContent = `第 ${from}–${state.offset + rows.length} 筆，共 ${state.total.toLocaleString("zh-TW")} 筆`;
+  $("#prev").disabled = state.offset === 0;
+  $("#next").disabled = state.offset + rows.length >= state.total;
+  $("#wrap").replaceChildren(table(
+    [["收到"], ["角色"], ["職業"], ["Lv", "num"], ["地圖"], ["開始"], ["結束"], ["經驗", "num"], ["經驗/時", "num"],
+     ["活躍(分)", "num"], ["閒置(分)", "num"], ["狀態"], ["IP"], ["使用者"], ["uid"]],
+    rows.map((r) => [
+      [when(r.received_at)], [filterLink("character", r.character)], [r.job || "—", r.job ? "" : "mute"],
+      [r.level ?? "—", "num"], [r.map_name || "—", r.map_name ? "" : "mute", r.map_id],
+      [when(r.start_at)], [when(r.end_at)], [num(r.cum_net), "num"],
+      [num(r.active_sec > 0 ? r.cum_net * 3600 / r.active_sec : null), "num"],
+      [mins(r.active_sec), "num"], [mins(r.idle_sec), "num"],
+      [r.status || "算", r.status ? "bad" : "mute"],
+      [filterLink("ip", r.ip), "mono"], [filterLink("owner", r.owner || "", short(r.owner)), "", r.owner || ""],
+      [r.uid.slice(0, 8), "mono", r.uid],
+    ])));
+  $("#wrap").scrollTop = 0;
+}
+
+function renderPeople() {
+  const needle = $("#pq").value.trim().toLowerCase();
+  const rows = state.people.filter((g) => !needle ||
+    [g.key, g.job, ...g.characters, ...g.ips].some((s) => (s || "").toLowerCase().includes(needle)));
+  $("#pcount").textContent = `${rows.length} / ${state.people.length}`;
+  const common = (g) => [[num(g.records), "num"], [num(g.counted), "num"]];
+  const seen = (g) => [[when(g.firstSeen)], [when(g.lastSeen)]];
+  let view;
+  if (state.tab === "owner") {
+    view = table([["使用者"], ["紀錄", "num"], ["算數", "num"], ["角色"], ["IP"], ["第一次"], ["最近"]],
+      rows.map((g) => [[filterLink("owner", g.key, short(g.key)), "", g.key], ...common(g),
+        [joinLinks("character", g.characters), "list"], [joinLinks("ip", g.ips), "list mono"], ...seen(g)]));
+  } else if (state.tab === "character") {
+    view = table([["角色"], ["職業"], ["最高 Lv", "num"], ["紀錄", "num"], ["算數", "num"], ["總經驗", "num"],
+      ["使用者"], ["IP"], ["第一次"], ["最近"]],
+      rows.map((g) => [[filterLink("character", g.key)], [g.job || "—", g.job ? "" : "mute"], [g.level ?? "—", "num"],
+        ...common(g), [num(g.exp), "num"], [joinLinks("owner", g.owners, short), "list mono"],
+        [joinLinks("ip", g.ips), "list mono"], ...seen(g)]));
+  } else {
+    view = table([["IP"], ["紀錄", "num"], ["算數", "num"], ["角色"], ["使用者"], ["第一次"], ["最近"]],
+      rows.map((g) => [[filterLink("ip", g.key), "mono"], ...common(g), [joinLinks("character", g.characters), "list"],
+        [joinLinks("owner", g.owners, short), "list mono"], ...seen(g)]));
+  }
+  $("#wrap").replaceChildren(view);
+}
+
+api("/admin/api/me").then(showApp, (err) => { if (err.message !== "login") showLogin(); });
+</script>
+</body>
+</html>
+"""
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "PrisonDiary"
     sys_version = ""
@@ -974,14 +1447,20 @@ class Handler(BaseHTTPRequestHandler):
 
     store: Store
     limiter: RateLimiter
+    admin: AdminSessions
     discord = staticmethod(discord_webhook)     # 測試換成假的
 
     # ------------------------------------------------------------ 回應
-    def _send(self, status: int, body: bytes = b"", ctype: str = "application/json; charset=utf-8") -> None:
+    def _send(self, status: int, body: bytes = b"", ctype: str = "application/json; charset=utf-8",
+              headers: dict | None = None) -> None:
         self.send_response(status)
-        # 網頁在 GitHub Pages、後端在別的網域，瀏覽器要看到這些標頭才肯送；沒有帳號與 cookie，開放給所有來源沒有風險
-        self.send_header("Access-Control-Allow-Origin", "*")
+        # 網頁在 GitHub Pages、後端在別的網域，瀏覽器要看到這些標頭才肯送；公開的路徑沒有帳號與 cookie，開放給所有來源沒有風險。
+        # 後臺不開放：只有後端自己的網域能讀
+        if not self.path.startswith("/admin"):
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         if self.close_connection:
             self.send_header("Connection", "close")
         if body:
@@ -1050,6 +1529,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location", SITE + "#rank")
             self.send_header("Content-Length", "0")
             self.end_headers()
+        elif url.path in ("/admin", "/admin/"):
+            self._admin_page()
+        elif url.path.startswith("/admin/api/"):
+            self._admin_get(url)
         elif url.path == "/api/health":
             self._json(200, {"ok": True, "records": self.store.count(), "counted": self.store.count(counted=True)})
         elif url.path == "/api/leaderboard":
@@ -1089,6 +1572,9 @@ class Handler(BaseHTTPRequestHandler):
         if ip is None:
             return
         path = urlsplit(self.path).path
+        if path.startswith("/admin/"):
+            self._admin_post(path, ip)
+            return
         if path not in ("/api/records", "/api/records/delete", "/api/records/rename", "/api/looks", "/api/looks/mine",
                         "/api/glyphs", "/api/snapshots", "/api/reports"):
             self._drain(MAX_BODY)
@@ -1192,6 +1678,106 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True})
 
+    # ------------------------------------------------------------ 後臺
+    def _admin_token(self) -> str | None:
+        raw = self.headers.get("Cookie")
+        if not raw:
+            return None
+        try:
+            morsel = SimpleCookie(raw).get(ADMIN_COOKIE)
+        except CookieError:
+            return None
+        return morsel.value if morsel else None
+
+    def _admin_cookie(self, token: str, max_age: int) -> dict:
+        return {"Set-Cookie": f"{ADMIN_COOKIE}={token}; Path=/admin; Max-Age={max_age};"
+                              " HttpOnly; Secure; SameSite=Strict"}
+
+    def _admin_page(self) -> None:
+        nonce = secrets.token_urlsafe(16)
+        body = ADMIN_PAGE.replace("{{nonce}}", nonce).encode("utf-8")
+        self._send(200, body, "text/html; charset=utf-8", headers={
+            "Content-Security-Policy": f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}';"
+                                       " connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            "X-Frame-Options": "DENY",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "X-Robots-Tag": "noindex",
+        })
+
+    def _admin_get(self, url) -> None:
+        if not self.admin.valid(self._admin_token()):
+            self._error(401, "要先登入")
+            return
+        query = parse_qs(url.query)
+
+        def arg(name: str) -> str:
+            return query[name][0].strip() if name in query else ""
+
+        if url.path == "/admin/api/me":
+            self._json(200, {"ok": True})
+        elif url.path == "/admin/api/records":
+            try:
+                limit = int(arg("limit") or 100)
+                offset = int(arg("offset") or 0)
+            except ValueError:
+                self._error(400, "limit 與 offset 要是整數")
+                return
+            status = arg("status")
+            if not 1 <= limit <= ADMIN_PAGE_LIMIT or offset < 0 or status not in ("", "counted", "uncounted"):
+                self._error(400, "limit、offset 或 status 超出範圍")
+                return
+            self._json(200, self.store.admin_records(
+                q=arg("q")[:64], character=arg("character")[:24], ip=arg("ip")[:64], owner=arg("owner")[:64],
+                status=status, limit=limit, offset=offset))
+        elif url.path == "/admin/api/people":
+            by = arg("by")
+            if by not in ("owner", "character", "ip"):
+                self._error(400, "by 要是 owner、character 或 ip")
+                return
+            self._json(200, {"by": by, "rows": self.store.admin_people(by)})
+        else:
+            self._error(404, "沒有這個路徑")
+
+    def _admin_post(self, path: str, ip: str) -> None:
+        if path not in ("/admin/api/login", "/admin/api/logout"):
+            self._drain(MAX_BODY)
+            self._error(404, "沒有這個路徑")
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            self._error(411, "要有 Content-Length")
+            return
+        if not 0 <= length <= ADMIN_MAX_BODY:
+            self._drain(MAX_BODY)
+            self._error(413, "內容太大")
+            return
+        raw = self.rfile.read(length) if length else b""
+        if path == "/admin/api/logout":
+            self.admin.close(self._admin_token())
+            self._send(204, headers=self._admin_cookie("", 0))
+            return
+        if self.admin.locked(ip):
+            self._error(429, "登入失敗太多次，15 分鐘後再試")
+            return
+        try:
+            data = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            data = None
+        username = data.get("username") if isinstance(data, dict) else None
+        password = data.get("password") if isinstance(data, dict) else None
+        if not isinstance(username, str) or not isinstance(password, str):
+            self._error(400, "要有 username 與 password")
+            return
+        if not self.store.check_admin(username, password):
+            self.admin.fail(ip)
+            print(f"後臺登入失敗：{ip}", file=sys.stderr, flush=True)
+            self._error(401, "帳號或密碼不對")
+            return
+        token = self.admin.open()
+        self._send(200, b'{"ok":true}', headers=self._admin_cookie(token, ADMIN_SESSION_SEC))
+
     def do_DELETE(self) -> None:
         if self._guard() is None:
             return
@@ -1209,9 +1795,24 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
 
-def make_server(host: str, port: int, store: Store, limiter: RateLimiter | None = None) -> Server:
-    handler = type("BoundHandler", (Handler,), {"store": store, "limiter": limiter or RateLimiter()})
+def make_server(host: str, port: int, store: Store, limiter: RateLimiter | None = None,
+                admin: AdminSessions | None = None) -> Server:
+    handler = type("BoundHandler", (Handler,), {"store": store, "limiter": limiter or RateLimiter(),
+                                                "admin": admin or AdminSessions()})
     return Server((host, port), handler)
+
+
+def set_admin_interactive(store: Store, username: str) -> None:
+    """--set-admin：問密碼（直接按 Enter 就產生一組隨機的並印出來），存進資料檔。"""
+    password = getpass.getpass("後臺密碼（直接按 Enter 產生隨機密碼）：")
+    if password:
+        if getpass.getpass("再輸入一次：") != password:
+            raise SystemExit("兩次輸入的密碼不一樣，沒有存")
+    else:
+        password = secrets.token_urlsafe(12)
+        print(f"產生的密碼：{password}　（只顯示這一次，請記下來）")
+    store.set_admin(username, password)
+    print(f"後臺帳號已設定為 {username.strip()}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1220,11 +1821,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--db", default=str(Path(__file__).resolve().parent / "data" / "records.db"))
     parser.add_argument("--names", default=str(NAMES_PATH), help="合法職業與地圖清單（scripts/export_server_names.py 產生）")
+    parser.add_argument("--set-admin", metavar="帳號",
+                        help="設定後臺的帳號密碼（密碼會另外問），存進資料檔後就結束，不啟動服務")
     args = parser.parse_args(argv)
     Path(args.db).parent.mkdir(parents=True, exist_ok=True)
     store = Store(args.db, names=Names.load(args.names))
+    if args.set_admin is not None:
+        try:
+            set_admin_interactive(store, args.set_admin)
+        except ValueError as err:
+            raise SystemExit(str(err)) from None
+        finally:
+            store.close()
+        return 0
     server = make_server(args.host, args.port, store)
     print(f"Discord 轉發：{'有設' if discord_webhook() else '沒設'}", flush=True)
+    print(f"後臺帳號：{'有設' if store.has_admin() else '沒設（用 --set-admin 設定）'}", flush=True)
     print(f"listening on http://{args.host}:{args.port}  db={args.db}  records={store.count()} counted={store.count(counted=True)}", flush=True)
     try:
         server.serve_forever()

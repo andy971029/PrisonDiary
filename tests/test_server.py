@@ -900,3 +900,129 @@ class SnapshotsHttpTest(unittest.TestCase):
         self.assertEqual(self.post("/api/snapshots", big)[0], 413)
         with unittest.mock.patch.object(app, "SNAP_DAILY", 0):
             self.assertEqual(self.post("/api/snapshots", snapshot())[0], 429)
+
+
+class AdminStoreTest(unittest.TestCase):
+    def setUp(self):
+        self.store = make_store()
+        self.addCleanup(self.store.close)
+
+    def test_one_account_password_stored_as_sha256(self):
+        self.assertFalse(self.store.has_admin())
+        self.assertFalse(self.store.check_admin("boss", "pw"))
+        self.store.set_admin(" boss ", "密碼1", now_ms=NOW)
+        rows = self.store._db.execute("SELECT username, password_sha256 FROM admin").fetchall()
+        self.assertEqual(rows, [("boss", app.hashlib.sha256("密碼1".encode()).hexdigest())])
+        self.assertTrue(self.store.check_admin("boss", "密碼1"))
+        self.assertFalse(self.store.check_admin("boss", "密碼2"))
+        self.assertFalse(self.store.check_admin("Boss", "密碼1"))
+        # 再設一次是蓋掉，不會多一列
+        self.store.set_admin("chief", "x")
+        self.assertEqual(self.store._db.execute("SELECT COUNT(*) FROM admin").fetchone()[0], 1)
+        self.assertFalse(self.store.check_admin("boss", "密碼1"))
+        self.assertTrue(self.store.check_admin("chief", "x"))
+        with self.assertRaises(ValueError):
+            self.store.set_admin("", "x")
+        with self.assertRaises(ValueError):
+            self.store.set_admin("a", "")
+
+    def test_records_and_people(self):
+        self.store.add([record(1, character="甲"), record(2, character="乙", job="怪職業")], "1.1.1.1",
+                       now_ms=NOW, owner="o1")
+        self.store.add([record(3, character="甲", level=71)], "2.2.2.2", now_ms=NOW + 5)
+        out = self.store.admin_records()
+        self.assertEqual(out["total"], 3)
+        self.assertEqual(out["rows"][0]["uid"], uid(3))          # 最新收到的在前
+        self.assertEqual(self.store.admin_records(status="uncounted")["total"], 1)
+        self.assertEqual(self.store.admin_records(owner="-")["total"], 1)
+        self.assertEqual(self.store.admin_records(owner="o1", character="甲")["total"], 1)
+        self.assertEqual(self.store.admin_records(ip="2.2.2.2")["rows"][0]["character"], "甲")
+        self.assertEqual(self.store.admin_records(q="乙")["total"], 1)
+        self.assertEqual(self.store.admin_records(q="%")["total"], 0)  # % 是字面上的
+        self.assertEqual(len(self.store.admin_records(limit=2, offset=2)["rows"]), 1)
+
+        chars = {g["key"]: g for g in self.store.admin_people("character")}
+        self.assertEqual(chars["甲"]["records"], 2)
+        self.assertEqual(chars["甲"]["level"], 71)
+        self.assertEqual(chars["甲"]["owners"], ["", "o1"])
+        self.assertEqual(chars["甲"]["ips"], ["1.1.1.1", "2.2.2.2"])
+        self.assertEqual(chars["乙"]["counted"], 0)
+        owners = {g["key"]: g for g in self.store.admin_people("owner")}
+        self.assertEqual(owners["o1"]["characters"], ["乙", "甲"])
+        ips = self.store.admin_people("ip")
+        self.assertEqual(ips[0]["key"], "2.2.2.2")              # 最近有上傳的在前
+
+
+class AdminSessionsTest(unittest.TestCase):
+    def test_tokens_expire_and_close(self):
+        s = app.AdminSessions(ttl=10)
+        token = s.open(now=0)
+        self.assertTrue(s.valid(token, now=5))
+        self.assertFalse(s.valid(token, now=11))
+        self.assertFalse(s.valid("nope", now=1))
+        self.assertFalse(s.valid(None))
+        token = s.open()
+        s.close(token)
+        self.assertFalse(s.valid(token))
+
+    def test_lockout_after_failures(self):
+        s = app.AdminSessions(fail_limit=3, fail_window=60)
+        for t in range(3):
+            self.assertFalse(s.locked("a", now=t))
+            s.fail("a", now=t)
+        self.assertTrue(s.locked("a", now=10))
+        self.assertFalse(s.locked("b", now=10))
+        self.assertFalse(s.locked("a", now=70))
+
+
+class AdminHttpTest(unittest.TestCase):
+    setUp = HttpTest.setUp
+    call = HttpTest.call
+
+    def login(self, password="pw"):
+        status, headers, _ = self.call("POST", "/admin/api/login", {"username": "boss", "password": password},
+                                       {"Content-Type": "application/json"})
+        return status, headers
+
+    def test_login_flow(self):
+        self.store.set_admin("boss", "pw")
+        self.store.add([record(1)], "9.9.9.9", now_ms=NOW)
+        status, headers, raw = self.call("GET", "/admin")
+        self.assertEqual(status, 200)
+        self.assertIn("服刑日誌後臺", raw.decode())
+        self.assertIn("nonce-", headers["Content-Security-Policy"])
+        self.assertNotIn("Access-Control-Allow-Origin", headers)
+        self.assertEqual(self.call("GET", "/admin/api/records")[0], 401)
+        self.assertEqual(self.call("GET", "/admin/api/records", headers={"Cookie": "pd_admin=forged"})[0], 401)
+
+        self.assertEqual(self.login("wrong")[0], 401)
+        status, headers = self.login()
+        self.assertEqual(status, 200)
+        cookie = headers["Set-Cookie"]
+        for part in ("HttpOnly", "Secure", "SameSite=Strict", "Path=/admin"):
+            self.assertIn(part, cookie)
+        jar = {"Cookie": cookie.split(";")[0]}
+
+        status, headers, raw = self.call("GET", "/admin/api/records?limit=10", headers=jar)
+        self.assertEqual(status, 200)
+        self.assertNotIn("Access-Control-Allow-Origin", headers)
+        out = json.loads(raw)
+        self.assertEqual((out["total"], out["rows"][0]["ip"]), (1, "9.9.9.9"))
+        status, _, raw = self.call("GET", "/admin/api/people?by=ip", headers=jar)
+        self.assertEqual(json.loads(raw)["rows"][0]["key"], "9.9.9.9")
+        self.assertEqual(self.call("GET", "/admin/api/people?by=zzz", headers=jar)[0], 400)
+        self.assertEqual(self.call("GET", "/admin/api/records?limit=9999", headers=jar)[0], 400)
+
+        self.assertEqual(self.call("POST", "/admin/api/logout", b"", jar)[0], 204)
+        self.assertEqual(self.call("GET", "/admin/api/me", headers=jar)[0], 401)
+        # 公開的路徑照舊帶 CORS
+        self.assertEqual(self.call("GET", "/api/health")[1]["Access-Control-Allow-Origin"], "*")
+
+    def test_no_account_means_no_login(self):
+        self.assertEqual(self.login("")[0], 401)
+
+    def test_lockout(self):
+        self.store.set_admin("boss", "pw")
+        for _ in range(app.ADMIN_FAIL_LIMIT):
+            self.assertEqual(self.login("wrong")[0], 401)
+        self.assertEqual(self.login()[0], 429)
