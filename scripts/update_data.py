@@ -11,6 +11,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,12 +76,26 @@ def bump(version: str) -> str:
 
 
 def set_version(old: str, new: str) -> None:
-    for path, before, after in ((VERSION_PY, f'__version__ = "{old}"', f'__version__ = "{new}"'),
-                                (INDEX, f'id="app-version">v{old}<', f'id="app-version">v{new}<')):
-        text = path.read_bytes().decode("utf-8")        # 不轉換換行
-        if before not in text:
-            raise ValueError(f"{path.name} 裡找不到版本 {old}")
-        path.write_bytes(text.replace(before, after).encode("utf-8"))
+    py = VERSION_PY.read_bytes().decode("utf-8")       # 不轉換換行
+    if f'__version__ = "{old}"' not in py:
+        raise ValueError(f"{VERSION_PY.name} 裡找不到版本 {old}")
+    html = INDEX.read_bytes().decode("utf-8")
+    html, n = re.subn(r'(id="app-version"[^>]*>)v' + re.escape(old) + "<", lambda m: f"{m.group(1)}v{new}<", html)
+    if n != 1:
+        raise ValueError(f"{INDEX.name} 裡找不到版本 {old}")
+    VERSION_PY.write_bytes(py.replace(f'__version__ = "{old}"', f'__version__ = "{new}"').encode("utf-8"))
+    INDEX.write_bytes(html.encode("utf-8"))
+
+
+def add_changelog(version: str, notes: list[str], date: str | None = None) -> None:
+    """在網頁的更新公告（index.html 的 #changelog）最上面加一則；開網頁的人會看到這一版改了什麼。"""
+    html = INDEX.read_bytes().decode("utf-8")
+    mark = re.search(r'id="changelog">(\r?\n)\[\r?\n', html)
+    if not mark:
+        raise ValueError(f"{INDEX.name} 裡找不到更新公告")
+    entry = {"v": version, "date": date or time.strftime("%Y-%m-%d"), "notes": notes}
+    line = "  " + json.dumps(entry, ensure_ascii=False) + "," + mark.group(1)
+    INDEX.write_bytes((html[:mark.end()] + line + html[mark.end():]).encode("utf-8"))
 
 
 def git(*args: str) -> str:
@@ -91,6 +106,7 @@ def publish(summary: list[str]) -> None:
     old = re.search(r'__version__ = "([^"]+)"', VERSION_PY.read_text(encoding="utf-8")).group(1)
     new = bump(old)
     set_version(old, new)
+    add_changelog(new, ["圖鑑資料更新到最新的遊戲客戶端。"])
     if git("status", "--porcelain", "--", "web/avatar.json", "web/avatar"):
         subprocess.run([sys.executable, str(ROOT / "scripts" / "publish_avatar.py")], cwd=ROOT, check=True)
     git("add", "-A", "--", *[f"web/{name}" for name in DATA], "web/index.html", "src/mapleexp/__init__.py", SERVER_NAMES)

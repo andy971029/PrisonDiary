@@ -6,6 +6,7 @@ bridge 在 Pyodide 裡跑，但它的邏輯跟平台無關：餵一張合成畫�
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -645,7 +646,7 @@ class TestVersion(unittest.TestCase):
         import mapleexp
 
         html = (WEB / "index.html").read_text(encoding="utf-8")
-        self.assertIn(f'id="app-version">v{mapleexp.__version__}<', html)
+        self.assertRegex(html, r'id="app-version"[^>]*>v' + re.escape(mapleexp.__version__) + "<")
 
 
 def _mapbook(*maps) -> str:

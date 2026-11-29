@@ -9,7 +9,8 @@
 uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登入後臺（/admin）才看得到。
 
 後臺：一組帳號密碼存在資料檔的 admin 表（只有一列，帳號明文、密碼存 SHA-256），用
-`python3 app.py --set-admin 帳號` 設定。登入後可以看原始紀錄列表、使用者（瀏覽器金鑰）／角色／IP 清單。
+`python3 app.py --set-admin 帳號` 設定。登入後可以看原始紀錄列表、使用者（瀏覽器金鑰）／角色／IP 清單，
+也可以發布公告：網頁開啟時抓 /api/notices，把這個瀏覽器還沒看過的公告跳出來（看過的記在瀏覽器裡，以 id 為準）。
 登入狀態只放在記憶體（重開服務要重登）；同一個 IP 15 分鐘內登入失敗 5 次就暫時鎖住。
 
 每個瀏覽器有一把自己產生的金鑰，上傳紀錄時帶著；這裡記下每筆紀錄是哪把金鑰傳的（只存雜湊）。
@@ -49,6 +50,7 @@ uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登
     POST   /api/reports        {"key"?, "version", "note", "state", "log", "crops", "frame": JPEG, "attachments": [JPEG]}，
                                回 {"code", "relayed"}。attachments 是使用者自己附的圖（最多 3 張）；
                                relayed 是有沒有設 Discord（轉發在背景做，失敗只寫 log）
+    GET    /api/notices        {"notices": [{id, title, body, at}]}，目前顯示中的公告，新的在前（最多 NOTICE_PUBLIC 則）
     GET    /api/health         {"ok": true, "records": 筆數, "counted": 算進排行榜的筆數}
     GET    /                   轉去網站的排行榜頁籤
     GET    /admin              後臺頁面；以下 /admin/api/ 開頭的除了登入都要先登入（cookie）
@@ -56,6 +58,10 @@ uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登
     POST   /admin/api/logout
     GET    /admin/api/records  ?q=&character=&ip=&owner=&status=counted|uncounted&limit=100&offset=0，原始紀錄
     GET    /admin/api/people   ?by=owner|character|ip，依使用者、角色或 IP 彙整
+    GET    /admin/api/notices  全部公告（含隱藏的）
+    POST   /admin/api/notices  {"title", "body"}，發布一則新公告，回 {"id"}
+    POST   /admin/api/notices/<id>         {"title"?, "body"?, "hidden"?}，修改（改內容不會讓看過的人再看一次）
+    POST   /admin/api/notices/<id>/delete  刪掉
     POST   /api/records/delete、DELETE /api/records/<uid>
                                舊版網頁刪紀錄時會叫的；現在不刪了，照樣回 204，舊網頁才不會卡著一直重試
 """
@@ -140,7 +146,10 @@ ADMIN_SESSION_SEC = 12 * 3600     # 登入一次能用多久
 ADMIN_MAX_SESSIONS = 20
 ADMIN_FAIL_LIMIT = 5              # 同一個 IP 在 ADMIN_FAIL_WINDOW 內登入失敗幾次就鎖住
 ADMIN_FAIL_WINDOW = 15 * 60
-ADMIN_MAX_BODY = 4096
+ADMIN_MAX_BODY = 16 * 1024       # 登入與公告；公告內文最多 NOTICE_BODY 個字
+NOTICE_TITLE = 60
+NOTICE_BODY = 2000
+NOTICE_PUBLIC = 20
 ADMIN_PAGE_LIMIT = 500
 
 SCHEMA = """
@@ -209,6 +218,14 @@ CREATE TABLE IF NOT EXISTS admin (
     password_sha256 TEXT NOT NULL,                        -- 密碼的 SHA-256（十六進位）
     updated_at      INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS notices (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,   -- 只增不減：網頁記「看過的最大 id」，刪掉的號碼不會再被用到
+    title      TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    hidden     INTEGER NOT NULL DEFAULT 0,          -- 1 是先收起來，不給網頁
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 """
 
 
@@ -232,6 +249,24 @@ def _text(raw: dict, key: str, limit: int, *, required: bool = False, multiline:
 
 
 RENAME_MAX = 20     # 一次改名最多幾個舊名字
+
+
+def validate_notice(raw: object, *, partial: bool = False) -> dict:
+    """後臺送來的公告。partial 是修改：沒給的欄位不動。"""
+    if not isinstance(raw, dict):
+        raise Invalid("要是 JSON 物件")
+    out: dict = {}
+    for key, limit, multiline in (("title", NOTICE_TITLE, False), ("body", NOTICE_BODY, True)):
+        if partial and key not in raw:
+            continue
+        out[key] = _text(raw, key, limit, required=True, multiline=multiline)
+    if "hidden" in raw:
+        if not isinstance(raw["hidden"], bool):
+            raise Invalid("hidden 要是 true 或 false")
+        out["hidden"] = int(raw["hidden"])
+    if partial and not out:
+        raise Invalid("沒有要改的欄位")
+    return out
 
 
 def validate_rename(raw: dict) -> tuple[list[str], str]:
@@ -927,6 +962,41 @@ class Store:
         out.sort(key=lambda g: (-g["lastSeen"], g["key"]))
         return out
 
+    def notices(self, *, everything: bool = False) -> list[dict]:
+        """公告，新的在前。網頁只拿沒隱藏的最新 NOTICE_PUBLIC 則；後臺拿全部。"""
+        sql = "SELECT id, title, body, hidden, created_at, updated_at FROM notices"
+        sql += " ORDER BY id DESC" if everything else f" WHERE hidden = 0 ORDER BY id DESC LIMIT {NOTICE_PUBLIC}"
+        with self._lock:
+            rows = self._db.execute(sql).fetchall()
+        if everything:
+            return [{"id": i, "title": t, "body": b, "hidden": bool(h), "created_at": c, "updated_at": u}
+                    for i, t, b, h, c, u in rows]
+        return [{"id": i, "title": t, "body": b, "at": c} for i, t, b, h, c, u in rows]
+
+    def add_notice(self, notice: dict, now_ms: int | None = None) -> int:
+        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        with self._lock:
+            cur = self._db.execute("INSERT INTO notices (title, body, hidden, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                                   (notice["title"], notice["body"], notice.get("hidden", 0), now_ms, now_ms))
+            self._db.commit()
+            return cur.lastrowid
+
+    def update_notice(self, notice_id: int, changes: dict, now_ms: int | None = None) -> bool:
+        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        cols = [k for k in ("title", "body", "hidden") if k in changes]
+        with self._lock:
+            cur = self._db.execute(
+                f"UPDATE notices SET {', '.join(f'{k} = ?' for k in cols)}, updated_at = ? WHERE id = ?",
+                (*[changes[k] for k in cols], now_ms, notice_id))
+            self._db.commit()
+            return cur.rowcount > 0
+
+    def delete_notice(self, notice_id: int) -> bool:
+        with self._lock:
+            cur = self._db.execute("DELETE FROM notices WHERE id = ?", (notice_id,))
+            self._db.commit()
+            return cur.rowcount > 0
+
     def count(self, *, counted: bool = False) -> int:
         with self._lock:
             where = " WHERE status = ''" if counted else ""
@@ -1178,7 +1248,7 @@ nav button.on{background:var(--hover);color:var(--fg);font-weight:600}
 .spacer{flex:1}
 main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 16px 16px;gap:10px}
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+input,select,button,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
 button{cursor:pointer}
 button:disabled{opacity:.45;cursor:default}
 button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
@@ -1203,6 +1273,10 @@ td.list{white-space:normal;min-width:160px;max-width:420px}
 #login h1{font-size:16px;margin:0 0 4px}
 #login .err{color:var(--bad);min-height:1.5em;margin:0}
 .hidden{display:none!important}
+#noticeForm{display:grid;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
+#noticeForm textarea{min-height:110px;resize:vertical;line-height:1.6}
+#noticeForm .bar span.err{color:var(--bad)}
+td.body{white-space:pre-wrap;min-width:240px;max-width:560px}
 </style>
 </head>
 <body>
@@ -1220,6 +1294,7 @@ td.list{white-space:normal;min-width:160px;max-width:420px}
     <button data-tab="owner">使用者</button>
     <button data-tab="character">角色</button>
     <button data-tab="ip">IP</button>
+    <button data-tab="notices">公告</button>
   </nav>
   <span class="spacer"></span>
   <button id="logout">登出</button>
@@ -1243,6 +1318,15 @@ td.list{white-space:normal;min-width:160px;max-width:420px}
     <span class="spacer"></span>
     <span class="info" id="pcount"></span>
   </div>
+  <form id="noticeForm" class="hidden">
+    <input id="nTitle" maxlength="60" placeholder="標題" required>
+    <textarea id="nBody" maxlength="2000" placeholder="內容（換行會照樣顯示）" required></textarea>
+    <div class="bar">
+      <button class="primary" type="submit" id="nSave" title="使用者下次開網頁會看到，看過的不再顯示；修改內容不會讓看過的人再看一次">發布</button>
+      <button type="button" id="nCancel" class="hidden">取消修改</button>
+      <span class="err" id="nErr"></span>
+    </div>
+  </form>
   <div class="wrap" id="wrap"></div>
 </main>
 <script nonce="{{nonce}}">
@@ -1325,7 +1409,8 @@ function switchTab(tab) {
   state.tab = tab;
   for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.tab === tab);
   $("#recordBar").classList.toggle("hidden", tab !== "records");
-  $("#peopleBar").classList.toggle("hidden", tab === "records");
+  $("#peopleBar").classList.toggle("hidden", tab === "records" || tab === "notices");
+  $("#noticeForm").classList.toggle("hidden", tab !== "notices");
   $("#pq").value = "";
   load();
 }
@@ -1360,6 +1445,10 @@ async function load() {
       if (mine !== seq) return;
       state.total = data.total;
       renderRecords(data.rows);
+    } else if (state.tab === "notices") {
+      const data = await api("/admin/api/notices");
+      if (mine !== seq) return;
+      renderNotices(data.rows);
     } else {
       const data = await api("/admin/api/people?by=" + state.tab);
       if (mine !== seq) return;
@@ -1430,6 +1519,48 @@ function renderPeople() {
         [joinLinks("owner", g.owners, short), "list mono"], ...seen(g)]));
   }
   $("#wrap").replaceChildren(view);
+}
+
+let editing = null;
+function resetNoticeForm() {
+  editing = null;
+  $("#nTitle").value = ""; $("#nBody").value = ""; $("#nErr").textContent = "";
+  $("#nSave").textContent = "發布"; $("#nCancel").classList.add("hidden");
+}
+const postJson = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body || {}) });
+$("#noticeForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#nErr").textContent = "";
+  const body = { title: $("#nTitle").value, body: $("#nBody").value };
+  $("#nSave").disabled = true;
+  try {
+    await postJson(editing == null ? "/admin/api/notices" : `/admin/api/notices/${editing}`, body);
+    resetNoticeForm();
+    load();
+  } catch (err) { if (err.message !== "login") $("#nErr").textContent = err.message; }
+  finally { $("#nSave").disabled = false; }
+});
+$("#nCancel").addEventListener("click", resetNoticeForm);
+async function noticeAction(fn) {
+  try { await fn(); load(); } catch (err) { if (err.message !== "login") alert(err.message); }
+}
+function renderNotices(rows) {
+  $("#wrap").replaceChildren(table([["發布"], ["標題"], ["內容"], ["狀態"], ["修改"], [""]],
+    rows.map((n) => [
+      [when(n.created_at)], [n.title], [n.body, "body"], [n.hidden ? "隱藏" : "顯示中", n.hidden ? "mute" : ""],
+      [n.updated_at !== n.created_at ? when(n.updated_at) : "", "mute"],
+      [el("span", {},
+        el("button", { type: "button", onclick: () => {
+          editing = n.id; $("#nTitle").value = n.title; $("#nBody").value = n.body; $("#nErr").textContent = "";
+          $("#nSave").textContent = "儲存修改"; $("#nCancel").classList.remove("hidden"); $("#nTitle").focus();
+        } }, "編輯"), " ",
+        el("button", { type: "button", onclick: () => noticeAction(() => postJson(`/admin/api/notices/${n.id}`, { hidden: !n.hidden })) },
+          n.hidden ? "顯示" : "隱藏"), " ",
+        el("button", { type: "button", onclick: () => {
+          if (confirm(`刪掉「${n.title}」？`)) noticeAction(() => postJson(`/admin/api/notices/${n.id}/delete`));
+        } }, "刪除"))],
+    ])));
 }
 
 api("/admin/api/me").then(showApp, (err) => { if (err.message !== "login") showLogin(); });
@@ -1533,6 +1664,8 @@ class Handler(BaseHTTPRequestHandler):
             self._admin_page()
         elif url.path.startswith("/admin/api/"):
             self._admin_get(url)
+        elif url.path == "/api/notices":
+            self._json(200, {"notices": self.store.notices()})
         elif url.path == "/api/health":
             self._json(200, {"ok": True, "records": self.store.count(), "counted": self.store.count(counted=True)})
         elif url.path == "/api/leaderboard":
@@ -1736,11 +1869,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(400, "by 要是 owner、character 或 ip")
                 return
             self._json(200, {"by": by, "rows": self.store.admin_people(by)})
+        elif url.path == "/admin/api/notices":
+            self._json(200, {"rows": self.store.notices(everything=True)})
         else:
             self._error(404, "沒有這個路徑")
 
     def _admin_post(self, path: str, ip: str) -> None:
-        if path not in ("/admin/api/login", "/admin/api/logout"):
+        notice = NOTICE_PATH.match(path)
+        if path not in ("/admin/api/login", "/admin/api/logout") and not notice:
             self._drain(MAX_BODY)
             self._error(404, "沒有這個路徑")
             return
@@ -1754,6 +1890,9 @@ class Handler(BaseHTTPRequestHandler):
             self._error(413, "內容太大")
             return
         raw = self.rfile.read(length) if length else b""
+        if notice:
+            self._admin_notice(notice, raw)
+            return
         if path == "/admin/api/logout":
             self.admin.close(self._admin_token())
             self._send(204, headers=self._admin_cookie("", 0))
@@ -1778,6 +1917,30 @@ class Handler(BaseHTTPRequestHandler):
         token = self.admin.open()
         self._send(200, b'{"ok":true}', headers=self._admin_cookie(token, ADMIN_SESSION_SEC))
 
+    def _admin_notice(self, match: re.Match, raw: bytes) -> None:
+        if not self.admin.valid(self._admin_token()):
+            self._error(401, "要先登入")
+            return
+        notice_id, action = match.group(1), match.group(2)
+        if action == "/delete":
+            if self.store.delete_notice(int(notice_id)):
+                self._send(204)
+            else:
+                self._error(404, "沒有這則公告")
+            return
+        try:
+            data = json.loads(raw)
+            notice = validate_notice(data, partial=notice_id is not None)
+        except (ValueError, UnicodeDecodeError) as err:
+            self._error(400, str(err) if isinstance(err, Invalid) else "不是合法的 JSON")
+            return
+        if notice_id is None:
+            self._json(200, {"id": self.store.add_notice(notice)})
+        elif self.store.update_notice(int(notice_id), notice):
+            self._json(200, {"ok": True})
+        else:
+            self._error(404, "沒有這則公告")
+
     def do_DELETE(self) -> None:
         if self._guard() is None:
             return
@@ -1789,6 +1952,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         # 同上：舊版網頁的單筆刪除，不刪，照樣回 204
         self._send(204)
+
+
+NOTICE_PATH = re.compile(r"/admin/api/notices(?:/([0-9]{1,9})(/delete)?)?\Z")
 
 
 class Server(ThreadingHTTPServer):

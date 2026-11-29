@@ -198,6 +198,15 @@
   dialog.settings { width: min(440px, 94vw); }
   dialog.doll-palette { width: min(720px, 94vw); }
   dialog.report { width: min(640px, 94vw); }
+  dialog.news { width: min(560px, 94vw); }
+  .news-list { max-height: 60vh; overflow: auto; margin-top: 4px; }
+  .news-list h3 small { margin-left: 8px; font: 500 12px var(--mono); letter-spacing: 0; color: var(--muted); }
+  .news-list ul { margin: 8px 0 0; padding-left: 20px; line-height: 1.7; }
+  .news-list li + li { margin-top: 2px; }
+  .news-list .notice-body { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.7; }
+  .news-list section + section { margin-top: 4px; }
+  .mark .ver { cursor: pointer; }
+  .mark .ver:hover, .mark .ver:focus-visible { color: var(--ink); text-decoration: underline; outline: none; }
   .report textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 12px; min-height: 96px; resize: vertical;
     font: 500 14px/1.6 var(--body); padding: 8px 10px; color: var(--ink); background: var(--ground);
     border: 1px solid var(--line); border-radius: 2px; }
@@ -1105,7 +1114,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version">v0.52.0</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.53.0</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1584,6 +1593,27 @@
   </div>
   <div class="btns"><button type="button" class="secondary" id="doll-rank-close">關閉</button></div>
 </dialog>
+<dialog id="news-dlg" class="settings news" aria-label="公告">
+  <h2>公告</h2>
+  <div class="news-list" id="news-list"></div>
+  <div class="btns"><button type="button" class="go" id="news-ok">知道了</button></div>
+</dialog>
+<!-- 更新公告：每次發版在最上面加一則（v 要跟 app-version 一樣，tests/test_changelog.py 會檢查）。
+     開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
+<script type="application/json" id="changelog">
+[
+  {"v": "0.53.0", "date": "2026-11-29", "notes": ["新增公告：有新版本或作者發了新公告時，開網頁會先跳出來，看過的就不再顯示。", "點標題旁的版本號，可以隨時再看所有公告與每一版的修正內容。"]},
+  {"v": "0.52.0", "date": "2026-11-29", "notes": ["排行榜後端多了作者用的後臺，方便追查讀錯的紀錄；網頁這邊沒有變化。"]},
+  {"v": "0.51.4", "date": "2026-11-27", "notes": ["經驗值偶爾多讀一位數字時，速率會暴衝到每小時幾十億；現在這種讀數會直接剔除。"]},
+  {"v": "0.51.3", "date": "2026-11-27", "notes": ["修正找不到小地圖時，回報問題可能因為附的畫面太大而送不出去。"]},
+  {"v": "0.51.2", "date": "2026-11-24", "notes": ["練功排行榜的職業選單依系統分組，比較好找。"]},
+  {"v": "0.51.1", "date": "2026-11-24", "notes": ["怪物圖鑑：紅寶王這類野外 Boss 補上經典版實測的重生時間，並列在牠們會出現的地圖上。"]},
+  {"v": "0.51.0", "date": "2026-11-23", "notes": ["回報問題可以附上自己的截圖，最多 3 張；也可以直接貼上（Ctrl+V）或把圖拖進來。"]},
+  {"v": "0.50.3", "date": "2026-11-23", "notes": ["小浮窗右下角顯示現在時間，縮小後也看得到。", "小浮窗一打開就是剛好放得下全部內容的高度。", "排行榜最高效率的名單裡，地圖名稱獨立一行，長的名字也看得完整。"]},
+  {"v": "0.49.1", "date": "2026-11-22", "notes": ["辨識更穩：等級不會往下掉、換角色一定要經過選角畫面、換地圖要從原本的地圖走得到才算，被特效或聊天框擋到時比較不會亂跳。", "職業攻略的上方只留轉職路線的切換。"]},
+  {"v": "0.48.1", "date": "2026-11-22", "notes": ["職業攻略改成每條轉職路線一頁，配點、裝備、練功地圖都有圖，點了會彈小卡。"]}
+]
+</script>
 <dialog id="settle-dlg">
   <h2>本次修練紀錄</h2>
   <p>確認要把這次的紀錄存進歷史嗎？</p>
@@ -6773,6 +6803,92 @@ $("pause").addEventListener("click", togglePause);
 $("reset").addEventListener("click", askReset);
 setBtn("pause", "pause", "暫停");
 setBtn("reset", "replay", "重置");
+
+// ---------------------------------------------------------------- 公告
+// 兩種來源放在同一個彈窗：網頁內建的更新公告（上面的 #changelog，每版一則）與後臺發的公告（後端的 /api/notices）。
+// 看過到哪裡記在這台瀏覽器：版本記看過的最新版本（NEWS_KEY），後臺公告記看過的最大 id（NOTICE_KEY，後端的 id 只增不減）。
+// 開頁時有沒看過的才跳出來，按「知道了」或關掉就把這次列出來的都記成看過。
+// 沒有版本紀錄（第一次來，或更新公告上線前就在用的人）只列最近 NEWS_FIRST 則，不把整串歷史倒出來；後臺公告則全部列（都是目前有效的）。
+// 後端連不上、或 NOTICE_WAIT_MS 內沒回，就只列版本的部分，後臺公告等下次開頁。
+const NEWS_KEY = "mapleexp.newsSeen.v1";
+const NOTICE_KEY = "mapleexp.noticeSeen.v1";
+const NEWS_FIRST = 3;
+const NOTICE_WAIT_MS = 5000;
+const CHANGELOG = (() => { try { return JSON.parse($("changelog").textContent); } catch { return []; } })();
+let notices = [];                 // 最近一次從後端抓到的公告，點版本號看全部時也列
+let newsMark = null;              // 這次彈窗關掉時要記成看過的 { version, notice }
+const verCmp = (a, b) => {
+  const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return 0;
+};
+const readKey = key => { try { return localStorage.getItem(key); } catch { return null; } };
+const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+function newsHead(text, date) {
+  const h = document.createElement("h3");
+  h.textContent = text;
+  const d = document.createElement("small");
+  d.textContent = date || "";
+  h.append(d);
+  return h;
+}
+function showNews(items, versions) {
+  const list = $("news-list");
+  list.replaceChildren();
+  for (const n of items) {
+    const sec = document.createElement("section");
+    const body = document.createElement("p");
+    body.className = "notice-body";
+    body.textContent = n.body;
+    sec.append(newsHead(n.title, dayOf(n.at)), body);
+    list.append(sec);
+  }
+  for (const e of versions) {
+    const sec = document.createElement("section");
+    const ul = document.createElement("ul");
+    for (const n of e.notes || []) { const li = document.createElement("li"); li.textContent = n; ul.append(li); }
+    sec.append(newsHead(`v${e.v}`, e.date), ul);
+    list.append(sec);
+  }
+  list.scrollTop = 0;
+  newsMark = { version: $("app-version").textContent.replace(/^v/, ""), notice: Math.max(0, ...items.map(n => n.id)) };
+  const dlg = $("news-dlg");
+  if (!dlg.open) dlg.showModal();
+}
+$("news-ok").addEventListener("click", () => $("news-dlg").close());
+$("news-dlg").addEventListener("close", () => {
+  if (!newsMark) return;
+  try {
+    localStorage.setItem(NEWS_KEY, newsMark.version);
+    if (newsMark.notice > Number(readKey(NOTICE_KEY) || 0)) localStorage.setItem(NOTICE_KEY, String(newsMark.notice));
+  } catch { /* 存不了下次再跳一次 */ }
+  newsMark = null;
+});
+$("app-version").addEventListener("click", () => showNews(notices, CHANGELOG));
+$("app-version").addEventListener("keydown", e => {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showNews(notices, CHANGELOG); }
+});
+async function fetchNotices() {
+  if (!syncApi) return [];
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), NOTICE_WAIT_MS);
+  try {
+    const res = await fetch(syncApi + "/api/notices", { cache: "no-store", signal: ctl.signal });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (Array.isArray(data.notices) ? data.notices : [])
+      .filter(n => Number.isInteger(n.id) && typeof n.title === "string" && typeof n.body === "string");
+  } catch { return []; } finally { clearTimeout(timer); }
+}
+(async () => {
+  const seenVer = readKey(NEWS_KEY);
+  const versions = seenVer ? CHANGELOG.filter(e => verCmp(e.v, seenVer) > 0) : CHANGELOG.slice(0, NEWS_FIRST);
+  notices = await fetchNotices();
+  const seenId = Number(readKey(NOTICE_KEY) || 0);
+  const items = notices.filter(n => n.id > seenId);
+  if ((items.length || versions.length) && !$("news-dlg").open) showNews(items, versions);
+})();
+
 boot();
 </script>
 </body>

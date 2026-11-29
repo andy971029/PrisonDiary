@@ -1018,6 +1018,45 @@ class AdminHttpTest(unittest.TestCase):
         # 公開的路徑照舊帶 CORS
         self.assertEqual(self.call("GET", "/api/health")[1]["Access-Control-Allow-Origin"], "*")
 
+    def test_notices(self):
+        self.store.set_admin("boss", "pw")
+        json_h = {"Content-Type": "application/json"}
+        self.assertEqual(json.loads(self.call("GET", "/api/notices")[2]), {"notices": []})
+        # 沒登入不能發
+        self.assertEqual(self.call("POST", "/admin/api/notices", {"title": "t", "body": "b"}, json_h)[0], 401)
+        jar = {"Cookie": self.login()[1]["Set-Cookie"].split(";")[0], **json_h}
+
+        status, _, raw = self.call("POST", "/admin/api/notices", {"title": "停機", "body": "今晚維修\n約一小時"}, jar)
+        self.assertEqual(status, 200)
+        first = json.loads(raw)["id"]
+        second = json.loads(self.call("POST", "/admin/api/notices", {"title": "活動", "body": "雙倍"}, jar)[2])["id"]
+        self.assertGreater(second, first)
+        self.assertEqual(self.call("POST", "/admin/api/notices", {"title": "", "body": "x"}, jar)[0], 400)
+        self.assertEqual(self.call("POST", "/admin/api/notices", {"title": "t", "body": "x" * 2001}, jar)[0], 400)
+
+        status, headers, raw = self.call("GET", "/api/notices")
+        self.assertEqual(headers["Access-Control-Allow-Origin"], "*")
+        out = json.loads(raw)["notices"]
+        self.assertEqual([n["id"] for n in out], [second, first])
+        self.assertEqual(out[1]["body"], "今晚維修\n約一小時")
+        self.assertEqual(set(out[0]), {"id", "title", "body", "at"})
+
+        # 隱藏的不給網頁，後臺看得到
+        self.assertEqual(self.call("POST", f"/admin/api/notices/{second}", {"hidden": True}, jar)[0], 200)
+        self.assertEqual([n["id"] for n in json.loads(self.call("GET", "/api/notices")[2])["notices"]], [first])
+        rows = json.loads(self.call("GET", "/admin/api/notices", headers=jar)[2])["rows"]
+        self.assertEqual([(n["id"], n["hidden"]) for n in rows], [(second, True), (first, False)])
+        self.assertEqual(self.call("POST", f"/admin/api/notices/{first}", {"title": "改過"}, jar)[0], 200)
+        self.assertEqual(json.loads(self.call("GET", "/api/notices")[2])["notices"][0]["title"], "改過")
+        self.assertEqual(self.call("POST", f"/admin/api/notices/{first}", {}, jar)[0], 400)
+        self.assertEqual(self.call("POST", "/admin/api/notices/999", {"title": "x"}, jar)[0], 404)
+
+        self.assertEqual(self.call("POST", f"/admin/api/notices/{first}/delete", b"", jar)[0], 204)
+        self.assertEqual(self.call("POST", f"/admin/api/notices/{first}/delete", b"", jar)[0], 404)
+        # 刪掉的號碼不會再用：網頁記的是看過的最大 id
+        third = json.loads(self.call("POST", "/admin/api/notices", {"title": "新", "body": "c"}, jar)[2])["id"]
+        self.assertGreater(third, second)
+
     def test_no_account_means_no_login(self):
         self.assertEqual(self.login("")[0], 401)
 

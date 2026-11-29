@@ -53,6 +53,27 @@ class Version(unittest.TestCase):
             self.assertEqual(py.read_bytes(), b'__version__ = "1.2.4"\r\n')
             self.assertEqual(html.read_bytes(), b'<span id="app-version">v1.2.4</span>\r\n')
 
+    def test_set_version_allows_extra_attributes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            py, html = Path(tmp) / "v.py", Path(tmp) / "i.html"
+            py.write_bytes(b'__version__ = "1.2.3"\n')
+            html.write_bytes('<span class="ver" id="app-version" role="button" title="公告">v1.2.3</span>\n'.encode())
+            with mock.patch.object(update_data, "VERSION_PY", py), mock.patch.object(update_data, "INDEX", html):
+                update_data.set_version("1.2.3", "1.2.4")
+            self.assertIn('title="公告">v1.2.4</span>', html.read_text(encoding="utf-8"))
+
+    def test_add_changelog_puts_the_entry_on_top(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            html = Path(tmp) / "i.html"
+            html.write_bytes(b'<script type="application/json" id="changelog">\r\n[\r\n'
+                             b'  {"v": "1.2.3", "date": "2026-01-01", "notes": ["a"]}\r\n]\r\n</script>\r\n')
+            with mock.patch.object(update_data, "INDEX", html):
+                update_data.add_changelog("1.2.4", ["資料更新"], date="2026-01-02")
+            text = html.read_bytes().decode("utf-8")
+            self.assertIn('[\r\n  {"v": "1.2.4", "date": "2026-01-02", "notes": ["資料更新"]},\r\n  {"v": "1.2.3"', text)
+            block = text.split('id="changelog">')[1].split("</script>")[0]
+            self.assertEqual([e["v"] for e in json.loads(block)], ["1.2.4", "1.2.3"])
+
 
 if __name__ == "__main__":
     unittest.main()
