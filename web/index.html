@@ -1116,7 +1116,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.54.2</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.54.3</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1617,6 +1617,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.54.3", "date": "2026-12-01", "notes": ["女神組隊的封印之室：下一步改成挑人員移動最少的站法（例如 5-0-0 有 1 個對，下一步改站 4-1-0），一樣最多 5 次一定站對。"]},
   {"v": "0.54.2", "date": "2026-11-30", "notes": ["設定拿掉「警示時長」，只留「警示倒數」：快結束時的閃爍與音效會從倒數到設定秒數開始，一直提醒到祈禱結束。"]},
   {"v": "0.54.1", "date": "2026-11-30", "notes": ["圖鑑資料更新到最新的遊戲客戶端。"]},
   {"v": "0.54.0", "date": "2026-11-30", "notes": ["設定裡新增「裝置代碼」：換電腦、換瀏覽器或用無痕視窗時，貼上原本的代碼就能繼續修正同一個角色的名字、設定造型。", "修正角色名字時，不能改成排行榜上別人的角色名字。"]},
@@ -3415,35 +3416,51 @@ function taipeiDay() {
 }
 
 // 封印之室：5 個人站 3 個台階（左-中-右），NPC 只說「人數對的台階有幾個」：0、1，或全對
-// （兩個對了第三個一定也對）。每次的回答都會刪掉不可能的組合；前幾步照攻略固定，
-// 之後挑「不管 NPC 說 0 還是 1，剩下的可能都最少」的組合。21 種組合最多 5 次一定站對。
+// （兩個對了第三個一定也對）。每次的回答都會刪掉不可能的組合。第一次站 5-0-0，
+// 之後每一步都挑「人員移動最少」的組合（一個人往旁邊跳一格算 1 步，左跳到右算 2 步），
+// 但前提是選了之後不管 NPC 怎麼回答，總共 5 次內一定站得對；移動一樣時先挑本身就可能是答案的，
+// 再挑「不管說 0 還是 1，剩下的可能都最少」的。
 const SEAL_ALL = [];
 for (let a = 5; a >= 0; a--) for (let b = 5 - a; b >= 0; b--) SEAL_ALL.push([a, b, 5 - a - b]);
-const SEAL_FIXED = { "": [5, 0, 0], "0": [2, 2, 1], "1": [3, 1, 1], "00": [1, 1, 3], "01": [3, 1, 1], "000": [0, 3, 2], "001": [0, 1, 4] };
+const SEAL_FIRST = [5, 0, 0], SEAL_MAX_TRIES = 5;
 const sealSame = (a, b) => a[0] === b[0] && a[1] === b[1];
 const sealHits = (g, s) => (g[0] === s[0]) + (g[1] === s[1]) + (g[2] === s[2]);
 const sealFilter = (cands, g, fb) => cands.filter((s) => !sealSame(s, g) && sealHits(g, s) === fb);
+// 從 a 站法換成 b 站法要跳幾格：左邊少掉的人跟右邊多出來的人各要跨過一個台階
+const sealMoves = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[2] - b[2]);
 
-function sealChoose(cands) {
+// 還剩 n 次（含最後站對的那次）能不能保證站對；組合只有 21 種，記起來就很快
+const sealOkMemo = new Map();
+function sealOk(cands, n) {
+  if (!cands.length) return true;
+  if (cands.length === 1) return n >= 1;
+  if (n <= 1) return false;
+  const k = `${cands.map((s) => s.join("")).join(",")}|${n}`;
+  if (!sealOkMemo.has(k)) sealOkMemo.set(k, SEAL_ALL.some((g) => sealOk(sealFilter(cands, g, 0), n - 1) && sealOk(sealFilter(cands, g, 1), n - 1)));
+  return sealOkMemo.get(k);
+}
+
+function sealChoose(cands, prev, left) {
   if (cands.length === 1) return cands[0];
   let best = null;
   SEAL_ALL.forEach((g, i) => {
-    const worst = Math.max(sealFilter(cands, g, 0).length, sealFilter(cands, g, 1).length);
-    const key = [worst, cands.some((s) => sealSame(s, g)) ? 0 : 1, i];   // 平手時挑本身就可能是答案的
-    if (!best || key[0] < best[0][0] || (key[0] === best[0][0] && (key[1] < best[0][1] || (key[1] === best[0][1] && key[2] < best[0][2])))) best = [key, g];
+    const zero = sealFilter(cands, g, 0), one = sealFilter(cands, g, 1);
+    if (!sealOk(zero, left - 1) || !sealOk(one, left - 1)) return;
+    const key = [sealMoves(prev, g), cands.some((s) => sealSame(s, g)) ? 0 : 1, Math.max(zero.length, one.length), i];
+    const j = best ? key.findIndex((v, k) => v !== best[0][k]) : -1;
+    if (!best || (j >= 0 && key[j] < best[0][j])) best = [key, g];
   });
-  return best[1];
+  return best ? best[1] : cands[0];   // 前面回答矛盾到救不回來時（不會發生在正常操作）至少給一個可能的
 }
 
 function sealState(history) {
-  let cands = SEAL_ALL, path = "", guess = SEAL_FIXED[""];
+  let cands = SEAL_ALL, guess = SEAL_FIRST;
   const steps = [];
   for (const fb of history) {
     steps.push([guess, fb]);
     cands = sealFilter(cands, guess, fb);
-    path += fb;
     if (!cands.length) return { guess, cands, steps, dead: true, solved: false };
-    guess = SEAL_FIXED[path] || sealChoose(cands);
+    guess = sealChoose(cands, guess, SEAL_MAX_TRIES - steps.length);
   }
   return { guess, cands, steps, dead: false, solved: cands.length === 1 && sealSame(cands[0], guess) };
 }
