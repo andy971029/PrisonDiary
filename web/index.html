@@ -1103,12 +1103,11 @@
   </div>
   <dl class="m-facts">
     <div><dt>升級剩餘</dt><dd id="m-eta">--</dd></div>
-    <div class="span2"><dt>活躍 / 閒置</dt><dd id="m-times">-- / --</dd></div>
+    <div><dt>加倍 1.5 / 2 倍</dt><dd id="m-boost-times">-- / --</dd></div>
+    <div><dt>活躍 / 閒置</dt><dd id="m-times">-- / --</dd></div>
     <div class="coin"><dt>楓幣 / hr</dt><dd id="m-meso-rate">--</dd></div>
     <div class="coin"><dt>目前楓幣</dt><dd id="m-meso-cur">--</dd></div>
     <div class="coin"><dt>總累計楓幣</dt><dd id="m-meso-total">--</dd></div>
-    <div><dt>目前加倍</dt><dd id="m-boost-now">--</dd></div>
-    <div class="span2"><dt>加倍時間 1.5 倍 / 2 倍</dt><dd id="m-boost-times">-- / --</dd></div>
   </dl>
   <div class="m-clock">現在時間：<b id="m-clock"></b></div>
 </template>
@@ -1118,7 +1117,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.55.1</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.55.2</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1177,9 +1176,8 @@
         <div><dt>目前總累計經驗</dt><dd><span id="st-total">--</span><small class="pct-sub" id="st-total-p"></small></dd></div>
         <div><dt>升級剩餘時間</dt><dd id="eta">--</dd></div>
         <div><dt>還差</dt><dd id="remaining">--</dd></div>
-        <div class="wide"><dt>活躍 / 閒置</dt><dd id="times">-- / --</dd></div>
-        <div title="畫面右上角的經驗加倍券圖示：目前是幾倍、已經持續多久"><dt>目前加倍</dt><dd id="boost-now">--</dd></div>
         <div title="這一段練功（同角色、同等級、同地圖）裡，開著 1.5 倍券與 2 倍券的活躍時間；結算時會記進歷史紀錄與排行榜"><dt>加倍時間 1.5 倍 / 2 倍</dt><dd id="boost-times">-- / --</dd></div>
+        <div><dt>活躍 / 閒置</dt><dd id="times">-- / --</dd></div>
       </dl>
       <div class="note" id="st-note"></div>
     </section>
@@ -1326,7 +1324,7 @@
       </div>
       <div class="hist-wrap">
         <table class="hist">
-          <thead><tr><th class="num">名次</th><th>地圖</th><th>職業</th><th>等級區間</th><th class="num">平均 EXP / hr</th><th class="num">累計活躍</th><th class="num" title="累計活躍時間裡開著 1.5 倍或 2 倍經驗券的比例；滑過數字看各用了多久">加倍佔比</th><th class="num">角色數</th><th class="num">紀錄數</th></tr></thead>
+          <thead><tr><th class="num">名次</th><th>地圖</th><th>職業</th><th>等級區間</th><th class="num">平均 EXP / hr</th><th class="num">累計活躍</th><th class="num" title="累計活躍時間裡開著 1.5 倍經驗券的時間；滑過數字看佔多少">1.5 倍</th><th class="num" title="累計活躍時間裡開著 2 倍經驗券的時間；滑過數字看佔多少">2 倍</th><th class="num">角色數</th><th class="num">紀錄數</th></tr></thead>
           <tbody id="rank-train-body"></tbody>
         </table>
       </div>
@@ -1626,6 +1624,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.55.2", "date": "2026-12-02", "notes": ["拿掉「目前加倍」，加倍時間（1.5 倍 / 2 倍）搬到「活躍 / 閒置」左邊，經驗收益和小浮窗都少一列。", "練功排行榜的「加倍佔比」改成「1.5 倍」「2 倍」兩欄，直接寫出各開了多久，滑過數字看佔累計活躍多少。"]},
   {"v": "0.55.1", "date": "2026-12-01", "notes": ["女神組隊的封印之室：下一步一律從還可能是答案的站法裡，挑要移動的人最少的，不再為了湊滿 5 次而站一定不對的組合。例如 5-0-0 有 1 個對、4-1-0 全不對時，下一步直接站 3-0-2。平均移動的人和問 NPC 的次數都變少，但運氣最差（0-5-0、0-0-5）時要 6 次。"]},
   {"v": "0.55.0", "date": "2026-12-01", "notes": ["會自動認出身上的經驗加倍券是 2 倍還是 1.5 倍：經驗收益和小浮窗多了「目前加倍」（幾倍、已經多久）與這一段練功開著 1.5 倍、2 倍券的時間。", "歷史紀錄多了「1.5 倍」「2 倍」兩欄，上傳排行榜時一起記：最高效率會寫出那一筆開了多久的加倍，練功排行榜多一欄「加倍佔比」，看得出效率特別好是不是開了加倍。這一版以前的紀錄沒有這兩個時間。"]},
   {"v": "0.54.3", "date": "2026-12-01", "notes": ["女神組隊的封印之室：下一步改成挑人員移動最少的站法（例如 5-0-0 有 1 個對，下一步改站 4-1-0），一樣最多 5 次一定站對。"]},
@@ -3242,7 +3241,7 @@ function render(out, elapsedMs) {
   drawSpecimen("prayer", rois.prayer, prayerSpecimenText(out.prayer));
   updatePrayer(out.prayer);
   drawSpecimen("coupon", rois.coupon, couponText(out.coupon));
-  renderCoupon(out.coupon);
+  renderCoupon();
 
   if (!out.state_key) {
     setState(out.state, "");
@@ -3273,17 +3272,15 @@ function render(out, elapsedMs) {
   $("st-note").textContent = st.recent_valid ? "" : "資料還不夠，需要至少兩筆經驗增加。";
 }
 
-// 經驗加倍券：倍率與持續時間每格由 Python 給；這一段的加倍時間是 trackHistory 照活躍時間累計的。
+// 經驗加倍券：倍率每格由 Python 給，這一段的加倍時間是 trackHistory 照活躍時間累計的。
+// 不另外顯示「目前幾倍」：開著的那一種時間會一直往上加，看得出來（使用者 2026-12-02 的決定）。
 const boostLabel = (f) => (f === 1.5 ? "1.5 倍" : f === 2 ? "2 倍" : "");
 function couponText(c) {
   if (!c?.read) return "";
   const r = c.read;
   return r.factor ? `${boostLabel(r.factor)}（圖示 ${r.score}）` : `認不出倍率（圖示 ${r.score}）`;
 }
-function renderCoupon(c) {
-  const f = c?.factor || 1;
-  $("boost-now").textContent = f > 1
-    ? `${boostLabel(f)} · 已 ${fmtDuration(Math.round(c.elapsed || 0))}` : "無";
+function renderCoupon() {
   const seg = pending[liveKey];
   $("boost-times").textContent = seg
     ? `${fmtDuration(Math.round(seg.boost15Sec || 0))} / ${fmtDuration(Math.round(seg.boost2Sec || 0))}` : "-- / --";
@@ -3309,15 +3306,25 @@ function renderMeso(m) {
 // 不碰 session、不算任何數字，所以兩邊永遠一致，主頁改了格式浮窗自動跟著變。
 // 優先用 Document Picture-in-Picture（Chrome / Edge 116+）：視窗會一直置頂，疊在遊戲上也看得到；
 // 不支援的瀏覽器退回一般彈出視窗（不會置頂）。
+// 小浮窗一列擠了升級剩餘、加倍時間、活躍 / 閒置三格，每格只有一百像素左右：時間改成短的寫法，
+// 秒數拿掉、前面的零拿掉（00:25:00 → 25m，01h15m00s → 1h15m）。主頁照原本的格式。
+function miniTime(text) {
+  return text.split(" / ").map((part) => {
+    const m = part.match(/^(\d+)h(\d+)m\d+s$/) || part.match(/^(\d+):(\d+):\d+$/) || part.match(/^()(\d+)m\d+s$/);
+    if (!m) return part;
+    const h = Number(m[1] || 0), min = Number(m[2]);
+    return h ? `${h}h${String(min).padStart(2, "0")}m` : `${min}m`;
+  }).join(" / ");
+}
 const MINI_TEXT = [
   ["m-level", "level"], ["m-char", "id-char"], ["m-map", "map-name"],
   ["m-rate", "rate-main"], ["m-rate-pct", "rate-pct"],
   ["m-bar-pct", "bar-pct"], ["m-bar-text", "bar-text"],
-  ["m-eta", "eta"], ["m-times", "times"],
+  ["m-eta", "eta"], ["m-times", "times", miniTime],
   ["m-crate", "rate-main"], ["m-crate-pct", "rate-pct"], ["m-ceta", "eta"],
   ["m-meso-rate", "meso-rate"], ["m-meso-cur", "meso-current"], ["m-meso-total", "meso-total"],
   ["m-cmeso", "meso-rate"], ["m-cmeso-total", "meso-total"],
-  ["m-boost-now", "boost-now"], ["m-boost-times", "boost-times"],
+  ["m-boost-times", "boost-times", miniTime],
 ];
 let miniWin = null;
 let miniCompact = false;      // 記住上次的模式，重開浮窗時沿用
@@ -3327,9 +3334,9 @@ function syncMini() {
   renderGoddess();
   if (!miniWin || miniWin.closed) return;
   const doc = miniWin.document;
-  for (const [mid, id] of MINI_TEXT) {
+  for (const [mid, id, shorten] of MINI_TEXT) {
     const el = doc.getElementById(mid);
-    if (el) el.textContent = $(id).textContent;
+    if (el) el.textContent = shorten ? shorten($(id).textContent) : $(id).textContent;
   }
   const fill = doc.getElementById("m-bar-fill");
   if (fill) fill.style.width = $("bar-fill").style.width;
@@ -6037,12 +6044,14 @@ function rankBoost(r) {
   if (r.boost15Sec > 0) parts.push(`1.5 倍 ${fmtDuration(r.boost15Sec)}`);
   return parts.join(" · ");
 }
-// 練功榜：合起來的活躍時間裡有多少是開著加倍券的；舊紀錄沒記的當作沒開
+// 練功榜：合起來的紀錄開著 1.5 倍、2 倍券的時間；舊紀錄沒記的當作沒開，整組都沒記就是 --
 function trainBoost(r) {
-  if (r.boost15Sec == null && r.boost2Sec == null) return { text: "--", title: "這些紀錄都是還沒記錄加倍券的舊版上傳的" };
-  const b15 = r.boost15Sec || 0, b2 = r.boost2Sec || 0;
-  const pct = r.activeSec > 0 ? Math.round((b15 + b2) * 100 / r.activeSec) : 0;
-  return { text: `${pct}%`, title: `1.5 倍 ${fmtDuration(b15)}、2 倍 ${fmtDuration(b2)}（累計活躍 ${fmtDuration(r.activeSec)}）` };
+  if (r.boost15Sec == null && r.boost2Sec == null) {
+    const old = "這些紀錄都是還沒記錄加倍券的舊版上傳的";
+    return [{ text: "--", title: old }, { text: "--", title: old }];
+  }
+  const share = (sec) => `佔累計活躍 ${r.activeSec > 0 ? Math.round(sec * 100 / r.activeSec) : 0}%`;
+  return [r.boost15Sec || 0, r.boost2Sec || 0].map((sec) => ({ text: fmtDuration(sec), title: share(sec) }));
 }
 const RANK_BOARDS = [
   { id: "exp", top: (r) => rankNum(r.exp), who: (r) => rankJoin(r.job, rankLv(r.level)),
@@ -6185,7 +6194,7 @@ function renderTraining(data) {
   $("rank-train-body").innerHTML = rows.map((r, i) =>
     `<tr><td class="num">${i + 1}</td><td data-map="${esc(r.mapName)}">${esc(r.mapName)}</td><td>${esc(r.job)}</td><td>Lv.${r.levelFrom} – ${r.levelTo}</td>`
     + `<td class="num"><b>${rankNum(r.rate)}</b></td><td class="num">${fmtDuration(r.activeSec)}</td>`
-    + ((b) => `<td class="num" title="${esc(b.title)}">${b.text}</td>`)(trainBoost(r))
+    + trainBoost(r).map((b) => `<td class="num" title="${esc(b.title)}">${b.text}</td>`).join("")
     + `<td class="num">${r.characters}</td><td class="num">${r.records}</td></tr>`).join("");
   $("rank-train-none").hidden = rows.length > 0;
   if (rows.length) loadWorld().then(linkMaps);
