@@ -335,7 +335,8 @@
   .rate-pct { font-size: 20px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
   .pct-sub { margin-left: 8px; font-size: 12px; color: var(--muted); font-weight: 400; letter-spacing: 0; }
   /* 經驗加倍：三選一的小按鈕，選中的亮框。 */
-  .boost { display: flex; gap: 4px; }
+  .boost { display: flex; gap: 4px; align-items: center; }
+  .boost .boost-label { font-size: 12px; color: var(--muted); margin-right: 2px; white-space: nowrap; }
   .boost button { font: 500 12px var(--body); padding: 3px 8px; white-space: nowrap; }
   .boost button.on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
   .layout > section > h2, #history h2 { padding-bottom: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
@@ -1117,7 +1118,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.55.2</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.55.3</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1159,6 +1160,7 @@
       <div class="sec-head">
         <h2>經驗收益</h2>
         <div class="boost" id="boost" role="radiogroup" aria-label="經驗加倍" title="試算經驗加倍券：速率、累計經驗與升級倒數都照倍數顯示，不影響歷史紀錄">
+          <span class="boost-label" aria-hidden="true">預覽：</span>
           <button class="secondary on" role="radio" aria-checked="true" data-boost="1">無加倍</button>
           <button class="secondary" role="radio" aria-checked="false" data-boost="1.5">經驗值 1.5 倍</button>
           <button class="secondary" role="radio" aria-checked="false" data-boost="2">經驗值 2 倍</button>
@@ -1624,6 +1626,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.55.3", "date": "2026-12-02", "notes": ["經驗收益右上角的加倍按鈕前面加上「預覽：」，表示它只是照倍數試算顯示，跟自動偵測的加倍券時間無關。"]},
   {"v": "0.55.2", "date": "2026-12-02", "notes": ["拿掉「目前加倍」，加倍時間（1.5 倍 / 2 倍）搬到「活躍 / 閒置」左邊，經驗收益和小浮窗都少一列。", "練功排行榜的「加倍佔比」改成「1.5 倍」「2 倍」兩欄，直接寫出各開了多久，滑過數字看佔累計活躍多少。"]},
   {"v": "0.55.1", "date": "2026-12-01", "notes": ["女神組隊的封印之室：下一步一律從還可能是答案的站法裡，挑要移動的人最少的，不再為了湊滿 5 次而站一定不對的組合。例如 5-0-0 有 1 個對、4-1-0 全不對時，下一步直接站 3-0-2。平均移動的人和問 NPC 的次數都變少，但運氣最差（0-5-0、0-0-5）時要 6 次。"]},
   {"v": "0.55.0", "date": "2026-12-01", "notes": ["會自動認出身上的經驗加倍券是 2 倍還是 1.5 倍：經驗收益和小浮窗多了「目前加倍」（幾倍、已經多久）與這一段練功開著 1.5 倍、2 倍券的時間。", "歷史紀錄多了「1.5 倍」「2 倍」兩欄，上傳排行榜時一起記：最高效率會寫出那一筆開了多久的加倍，練功排行榜多一欄「加倍佔比」，看得出效率特別好是不是開了加倍。這一版以前的紀錄沒有這兩個時間。"]},
