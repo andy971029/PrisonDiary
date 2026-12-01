@@ -14,8 +14,9 @@ set "PY=.venv313\Scripts\python.exe"
 if not exist "%PY%" set "PY=.venv\Scripts\python.exe"
 if not exist "%PY%" (
   echo No Python environment found. Make one that can install UnityPy and lz4:
-  echo   uv venv .venv313 --python 3.13
-  echo   uv pip install --python .venv313\Scripts\python.exe -r requirements.txt UnityPy Pillow
+  echo   winget install Python.Python.3.13 --scope user
+  echo   py -3.13 -m venv .venv313
+  echo   .venv313\Scripts\python -m pip install -r requirements.txt UnityPy Pillow
   echo or, with a Python that has wheels for them:
   echo   python -m venv .venv
   echo   .venv\Scripts\python -m pip install -r requirements.txt UnityPy

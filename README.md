@@ -116,7 +116,7 @@ server/
 
 ## 更新圖鑑資料
 
-圖鑑都是客戶端資料的快照，遊戲改版不會自動更新，要在裝了遊戲的電腦上匯出。匯出圖片要 `UnityPy` 與 `lz4`，這兩個套件在剛出的 Python 版本上常常還裝不到（3.15 在 Windows 上就是），那就另外開一個裝得到的版本的環境來跑匯出腳本（例如 `uv venv .venv313 --python 3.13`，再 `uv pip install --python .venv313/Scripts/python.exe UnityPy lz4 Pillow numpy`）`update_data.bat` 有 `.venv313` 就用它，沒有才用 `.venv`；venv 裡 uv 產生的 `python.exe` 沒有簽章，開了 Smart App Control 的 Windows 會擋掉它，這時批次檔會改用 `pyvenv.cfg` 裡 `home` 指的那個 Python 本體，並把 venv 的 `Lib\site-packages` 放進 `PYTHONPATH`；選到的環境匯入不了 `UnityPy` 與 `lz4` 會直接停下來說明，不會跑到一半才失敗。更新遊戲後雙擊根目錄的 `update_data.bat`：照順序重跑所有匯出、列出每份圖鑑的數量變化（變少的會警示）、跑測試，輸入 `y` 才升版號、提交並推送到 main，之後自動部署。工作目錄有未提交的修改或不在 main 時不會開始。
+圖鑑都是客戶端資料的快照，遊戲改版不會自動更新，要在裝了遊戲的電腦上匯出。匯出圖片要 `UnityPy` 與 `lz4`，這兩個套件在剛出的 Python 版本上常常還裝不到（3.15 在 Windows 上就是），那就另外開一個裝得到的版本的環境來跑匯出腳本（`winget install Python.Python.3.13 --scope user` 裝 python.org 的 3.13，再 `py -3.13 -m venv .venv313`、`.venv313\Scripts\python -m pip install -r requirements.txt UnityPy Pillow`）。`update_data.bat` 有 `.venv313` 就用它，沒有才用 `.venv`。不要用 uv 建這個環境：uv 下載的 Python 與它寫進 venv 的 `python.exe` 都沒有簽章，開了 Smart App Control 的 Windows 會擋掉（Smart App Control 沒有允許清單可加），python.org 的有 Python Software Foundation 的簽章不會被擋（2026-12-02 因此重建過 `.venv313`）；萬一還是被擋，批次檔會改用 `pyvenv.cfg` 裡 `home` 指的那個 Python 本體，並把 venv 的 `Lib\site-packages` 放進 `PYTHONPATH`；選到的環境匯入不了 `UnityPy` 與 `lz4` 會直接停下來說明，不會跑到一半才失敗。更新遊戲後雙擊根目錄的 `update_data.bat`：照順序重跑所有匯出、列出每份圖鑑的數量變化（變少的會警示）、跑測試，輸入 `y` 才升版號、提交並推送到 main，之後自動部署。工作目錄有未提交的修改或不在 main 時不會開始。
 
 部署（`.github/workflows/pages.yml`）會把 `web/mobs/`、`web/npcs/`、`web/minimaps/` 的兩千多張圖用 `scripts/pack_images.py` 併成十幾個 `.bin` 包，網站上只放這些包與記位置的 `packs.json`，網頁用 Range 只抓要的那張：GitHub Pages 檔案一多就常卡在 `syncing_files`。repo 裡還是散檔，本機開發沒有 `packs.json`，網頁就直接讀散檔。
 
