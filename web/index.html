@@ -1118,7 +1118,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.55.0</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.55.1</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1626,6 +1626,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.55.1", "date": "2026-12-01", "notes": ["女神組隊的封印之室：下一步一律從還可能是答案的站法裡，挑要移動的人最少的，不再為了湊滿 5 次而站一定不對的組合。例如 5-0-0 有 1 個對、4-1-0 全不對時，下一步直接站 3-0-2。平均移動的人和問 NPC 的次數都變少，但運氣最差（0-5-0、0-0-5）時要 6 次。"]},
   {"v": "0.55.0", "date": "2026-12-01", "notes": ["會自動認出身上的經驗加倍券是 2 倍還是 1.5 倍：經驗收益和小浮窗多了「目前加倍」（幾倍、已經多久）與這一段練功開著 1.5 倍、2 倍券的時間。", "歷史紀錄多了「1.5 倍」「2 倍」兩欄，上傳排行榜時一起記：最高效率會寫出那一筆開了多久的加倍，練功排行榜多一欄「加倍佔比」，看得出效率特別好是不是開了加倍。這一版以前的紀錄沒有這兩個時間。"]},
   {"v": "0.54.3", "date": "2026-12-01", "notes": ["女神組隊的封印之室：下一步改成挑人員移動最少的站法（例如 5-0-0 有 1 個對，下一步改站 4-1-0），一樣最多 5 次一定站對。"]},
   {"v": "0.54.2", "date": "2026-11-30", "notes": ["設定拿掉「警示時長」，只留「警示倒數」：快結束時的閃爍與音效會從倒數到設定秒數開始，一直提醒到祈禱結束。"]},
@@ -3459,40 +3460,28 @@ function taipeiDay() {
 
 // 封印之室：5 個人站 3 個台階（左-中-右），NPC 只說「人數對的台階有幾個」：0、1，或全對
 // （兩個對了第三個一定也對）。每次的回答都會刪掉不可能的組合。第一次站 5-0-0，
-// 之後每一步都挑「人員移動最少」的組合（一個人往旁邊跳一格算 1 步，左跳到右算 2 步），
-// 但前提是選了之後不管 NPC 怎麼回答，總共 5 次內一定站得對；移動一樣時先挑本身就可能是答案的，
-// 再挑「不管說 0 還是 1，剩下的可能都最少」的。
+// 之後每一步只站「還可能是答案」的組合，從中挑要移動的人最少的，免得角色一直跳來跳去；
+// 一樣多人時挑跳的格數少的（左跳到右算 2 格），再挑「不管說 0 還是 1，剩下的可能都最少」的。
+// 平均 4 次、移動 4 個人站對；最差的 0-5-0、0-0-5 要 6 次。
 const SEAL_ALL = [];
 for (let a = 5; a >= 0; a--) for (let b = 5 - a; b >= 0; b--) SEAL_ALL.push([a, b, 5 - a - b]);
-const SEAL_FIRST = [5, 0, 0], SEAL_MAX_TRIES = 5;
+const SEAL_FIRST = [5, 0, 0];
 const sealSame = (a, b) => a[0] === b[0] && a[1] === b[1];
 const sealHits = (g, s) => (g[0] === s[0]) + (g[1] === s[1]) + (g[2] === s[2]);
 const sealFilter = (cands, g, fb) => cands.filter((s) => !sealSame(s, g) && sealHits(g, s) === fb);
-// 從 a 站法換成 b 站法要跳幾格：左邊少掉的人跟右邊多出來的人各要跨過一個台階
-const sealMoves = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[2] - b[2]);
+// 從 a 站法換成 b 站法：要移動幾個人、總共跳幾格（左邊少掉的人跟右邊多出來的人各要跨過一個台階）
+const sealPeople = (a, b) => (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2])) / 2;
+const sealJumps = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[2] - b[2]);
 
-// 還剩 n 次（含最後站對的那次）能不能保證站對；組合只有 21 種，記起來就很快
-const sealOkMemo = new Map();
-function sealOk(cands, n) {
-  if (!cands.length) return true;
-  if (cands.length === 1) return n >= 1;
-  if (n <= 1) return false;
-  const k = `${cands.map((s) => s.join("")).join(",")}|${n}`;
-  if (!sealOkMemo.has(k)) sealOkMemo.set(k, SEAL_ALL.some((g) => sealOk(sealFilter(cands, g, 0), n - 1) && sealOk(sealFilter(cands, g, 1), n - 1)));
-  return sealOkMemo.get(k);
-}
-
-function sealChoose(cands, prev, left) {
-  if (cands.length === 1) return cands[0];
+function sealChoose(cands, prev) {
   let best = null;
-  SEAL_ALL.forEach((g, i) => {
-    const zero = sealFilter(cands, g, 0), one = sealFilter(cands, g, 1);
-    if (!sealOk(zero, left - 1) || !sealOk(one, left - 1)) return;
-    const key = [sealMoves(prev, g), cands.some((s) => sealSame(s, g)) ? 0 : 1, Math.max(zero.length, one.length), i];
+  cands.forEach((g, i) => {
+    const split = Math.max(sealFilter(cands, g, 0).length, sealFilter(cands, g, 1).length);
+    const key = [sealPeople(prev, g), sealJumps(prev, g), split, i];
     const j = best ? key.findIndex((v, k) => v !== best[0][k]) : -1;
     if (!best || (j >= 0 && key[j] < best[0][j])) best = [key, g];
   });
-  return best ? best[1] : cands[0];   // 前面回答矛盾到救不回來時（不會發生在正常操作）至少給一個可能的
+  return best[1];
 }
 
 function sealState(history) {
@@ -3502,7 +3491,7 @@ function sealState(history) {
     steps.push([guess, fb]);
     cands = sealFilter(cands, guess, fb);
     if (!cands.length) return { guess, cands, steps, dead: true, solved: false };
-    guess = sealChoose(cands, guess, SEAL_MAX_TRIES - steps.length);
+    guess = sealChoose(cands, guess);
   }
   return { guess, cands, steps, dead: false, solved: cands.length === 1 && sealSame(cands[0], guess) };
 }
