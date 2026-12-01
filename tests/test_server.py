@@ -126,6 +126,35 @@ class StoreTest(unittest.TestCase):
         self.addCleanup(store.close)
         self.assertEqual(store._db.execute("SELECT uid FROM records").fetchall(), [(uid(1),)])
 
+    def test_coupon_seconds_are_kept_and_old_records_stay_unknown(self):
+        self.store.add([record(1, boost15Sec=600, boost2Sec=1200.4), record(2),
+                        record(3, boost15Sec=0, boost2Sec=9999)], "::1", NOW)
+        rows = self.store._db.execute("SELECT uid, boost15_sec, boost2_sec FROM records ORDER BY uid").fetchall()
+        # 舊版網頁沒傳是 NULL（不知道）；超過活躍時間的截到活躍時間
+        self.assertEqual(rows, [(uid(1), 600.0, 1200.4), (uid(2), None, None), (uid(3), 0.0, 3600.0)])
+        for bad in (-1, "10", True):
+            _, rejected, _ = self.store.add([record(4, boost2Sec=bad)], "::1", NOW)
+            self.assertEqual(len(rejected), 1, bad)
+
+    def test_coupon_columns_are_added_to_an_old_database(self):
+        import sqlite3
+        import tempfile
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "r.db"
+        db = sqlite3.connect(path)
+        db.executescript(app.SCHEMA)
+        # 模擬 v0.55.0 以前的資料檔：拿掉這兩欄
+        db.execute("ALTER TABLE records DROP COLUMN boost15_sec")
+        db.execute("ALTER TABLE records DROP COLUMN boost2_sec")
+        self.assertNotIn("boost2_sec", {r[1] for r in db.execute("PRAGMA table_info(records)")})
+        db.close()
+        store = make_store(path)
+        self.addCleanup(store.close)
+        store.add([record(1, boost2Sec=60)], "::1", NOW)
+        self.assertEqual(store._db.execute("SELECT boost15_sec, boost2_sec FROM records").fetchall(), [(None, 60.0)])
+
     def test_full_store_refuses(self):
         import tempfile
 
@@ -245,6 +274,12 @@ class BoardsTest(unittest.TestCase):
         self.assertEqual([(r["character"], r["rate"]) for r in board], [("小華", 450_000), ("阿明", 360_000)])
         # 等級、地圖是創下紀錄的那一段的
         self.assertEqual((board[1]["level"], board[1]["mapName"], board[1]["job"]), (70, "死亡森林", "龍騎士"))
+
+    def test_rate_board_carries_the_coupon_time_of_that_record(self):
+        self.store.add([record(9, character="阿強", cumNet=2_000_000, boost15Sec=0, boost2Sec=3000)], "::1", NOW)
+        board = self.store.boards(now_ms=NOW)["rate"]
+        self.assertEqual((board[0]["character"], board[0]["boost15Sec"], board[0]["boost2Sec"]), ("阿強", 0, 3000))
+        self.assertIsNone(board[-1]["boost2Sec"])       # 沒記加倍時間的舊紀錄
 
     def test_level_board(self):
         board = self.store.boards(now_ms=NOW)["level"]

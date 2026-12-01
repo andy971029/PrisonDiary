@@ -91,12 +91,16 @@ ICON_H, ICON_W = TEMPLATE.shape
 # --------------------------------------------------------------------------- #
 
 
-def _row_plan() -> list[tuple[int, int, np.ndarray, float, float]]:
-    """每一列要比對的範圍：(列, 起始欄, 去平均的模板片段, 片段範數, 權重)。"""
+def make_plan(template: np.ndarray, cols) -> list[tuple[int, int, np.ndarray, float, float]]:
+    """每一列要比對的範圍：(列, 起始欄, 去平均的模板片段, 片段範數, 權重)。
+
+    ``cols(r)`` 回傳第 r 列要比的欄 (起, 迄)。模板一定是 ``ICON_H`` x ``ICON_W``（buff 圖示都一樣大，
+    經驗加倍券 ``vision/expcoupon.py`` 也用這一套）。
+    """
     plan = []
     for r in range(ICON_H):
-        c0 = SKIP_COLS if r >= SKIP_FROM_ROW else 0
-        t = TEMPLATE[r, c0:] - TEMPLATE[r, c0:].mean()
+        c0, c1 = cols(r)
+        t = template[r, c0:c1] - template[r, c0:c1].mean()
         norm = float(np.sqrt((t * t).sum()))
         if norm < t.size:       # 幾乎是平的一列，沒有資訊
             continue
@@ -104,7 +108,7 @@ def _row_plan() -> list[tuple[int, int, np.ndarray, float, float]]:
     return plan
 
 
-_PLAN = _row_plan()
+_PLAN = make_plan(TEMPLATE, lambda r: (SKIP_COLS if r >= SKIP_FROM_ROW else 0, ICON_W))
 
 
 def score_map(luma: np.ndarray, plan=None) -> np.ndarray:
@@ -149,16 +153,16 @@ def find_icon(frame: np.ndarray, hint: tuple[int, int] | None = None,
         x0, y0 = max(0, left - TRACK_RADIUS), max(0, top - TRACK_RADIUS)
         x1 = min(width, left + ICON_W + TRACK_RADIUS)
         y1 = min(height, top + ICON_H + TRACK_RADIUS)
-        found = _best(to_luma(frame[y0:y1, x0:x1]), x0, y0)
+        found = best_match(to_luma(frame[y0:y1, x0:x1]), x0, y0)
         if found is not None:
             return found
     x0 = int(width * (1 - SEARCH_RIGHT_FRACTION))
     if row is not None:
         y0 = max(0, row - TRACK_RADIUS)
-        found = _best(to_luma(frame[y0 : min(height, row + ICON_H + TRACK_RADIUS), x0:]), x0, y0)
+        found = best_match(to_luma(frame[y0 : min(height, row + ICON_H + TRACK_RADIUS), x0:]), x0, y0)
         if found is not None:
             return found
-    found = _best(to_luma(frame[: min(height, SEARCH_ROWS), x0:]), x0, 0)
+    found = best_match(to_luma(frame[: min(height, SEARCH_ROWS), x0:]), x0, 0)
     if found is not None or not wide:
         return found
     return _wide_search(frame, x0)
@@ -180,19 +184,20 @@ def _wide_search(frame: np.ndarray, x0: int) -> tuple[int, int, float] | None:
         if probe[y, x] < WIDE_MIN_PROBE:
             break
         ys, xs = max(0, y - 1), max(0, x - 1)
-        found = _best(luma[ys : y + ICON_H + 1, xs : x + ICON_W + 1], x0 + xs, ys)
+        found = best_match(luma[ys : y + ICON_H + 1, xs : x + ICON_W + 1], x0 + xs, ys)
         if found is not None and (best is None or found[2] > best[2]):
             best = found
     return best
 
 
-def _best(luma: np.ndarray, x0: int, y0: int) -> tuple[int, int, float] | None:
-    scores = score_map(luma)
+def best_match(luma: np.ndarray, x0: int, y0: int, plan=None,
+          min_score: float = MATCH_MIN_SCORE) -> tuple[int, int, float] | None:
+    scores = score_map(luma, plan)
     if scores.size == 0:
         return None
     y, x = np.unravel_index(int(np.argmax(scores)), scores.shape)
     score = float(scores[y, x])
-    if score < MATCH_MIN_SCORE:
+    if score < min_score:
         return None
     return int(x0 + x), int(y0 + y), score
 

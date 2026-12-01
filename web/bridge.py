@@ -35,11 +35,13 @@ from mapleexp.config import Config, Roi, TrackerConfig
 from mapleexp.gamedata import MapRecord, MapVocabulary
 from mapleexp.core import jobvocab, mapvocab
 from mapleexp.core.meso import MesoTracker
+from mapleexp.core.expcoupon import CouponWatch
 from mapleexp.core.prayer import PrayerWatch
 from mapleexp.core.stats import format_elapsed, format_exp, format_rate
 from mapleexp.core.tracker import ACTIVE, IDLE, PAUSED, WARMUP, Tracker
 from mapleexp.vision import identity as ident
 from mapleexp.vision import meso as mesovision
+from mapleexp.vision import expcoupon as couponvision
 from mapleexp.vision import prayer as prayervision
 from mapleexp.vision import ocr, panels, pngio
 from mapleexp.vision import scaling
@@ -122,6 +124,8 @@ MESO_OCR_SCALES = (3, 4, 6, 8)
 PRAYER_WIDE_SEARCH_SEC = 5.0
 PRAYER_WIDE_QUICK_TRIES = 3
 PRAYER_WIDE_SEARCH_MAX_SEC = 30.0
+# 經驗加倍券：沒看到圖示時隔這麼久才在 buff 那一排重找一次（找到之後每格只看原位置附近，很便宜）。
+COUPON_SEARCH_SEC = 2.0
 
 
 def _png_data_url(gray: np.ndarray) -> str:
@@ -269,6 +273,12 @@ class WebSession:
         self._prayer_wide_misses = 0                        # 大範圍搜尋連續幾次沒找到
         self._prayer_read: dict | None = None     # 這一格實際讀到什麼（匯出樣本用），沒找到圖示是 None
         self._frame_at: float | None = None       # 收到這一格畫面的時間：倒數要照截圖當下算，不是照處理完的時間
+
+        # 經驗加倍券：一直都在找（不用開關），只回答現在幾倍、持續多久；用了多久由頁面照活躍時間累計。
+        self.coupon = CouponWatch()
+        self._coupon_icon: tuple[int, int] | None = None
+        self._coupon_searched_at = float("-inf")
+        self._coupon_read: dict | None = None
 
     # ------------------------------------------------------------------ #
 
@@ -430,6 +440,7 @@ class WebSession:
         # 楓幣與祈禱都不靠經驗值欄位，先讀；經驗值欄位找不到時也照算。
         self._scan_meso()
         self._scan_prayer()
+        self._scan_coupon()
         if self.reader is None:
             self._locate(force=True)
             if self.reader is None:
@@ -548,6 +559,8 @@ class WebSession:
         self._forget_minimap()
         self._minimap_searched_at = -MINIMAP_SEARCH_INTERVAL_SEC
         self._prayer_size = None
+        self._coupon_icon = None
+        self._coupon_searched_at = float("-inf")
         self._rois = dict(EMPTY_ROIS)
 
     def _reject_if_occluded(self, reading: StatusReading) -> StatusReading:
@@ -941,6 +954,49 @@ class WebSession:
         left, top = self._prayer_icon
         return [left, top, left + prayervision.ICON_W, top + prayervision.ICON_H]
 
+    # ---------------------------------------------------------------- 經驗加倍券
+
+    def _scan_coupon(self) -> None:
+        """buff 那一排有沒有經驗加倍券、幾倍。
+
+        背包裡的加倍券跟 buff 的圖示一樣，所以只在 buff 那一排找：那一排的高度從小地圖（貼著遊戲畫面頂端）
+        推出來，沒有小地圖就看祈禱圖示那一列，都沒有就只看畫面最上面（``vision/expcoupon.py``）。
+        """
+        self._coupon_read = None
+        frame = self.capturer.frame
+        if frame is None:
+            return
+        now = self._frame_at if self._frame_at is not None else time.monotonic()
+        if self._coupon_icon is None and now - self._coupon_searched_at < COUPON_SEARCH_SEC:
+            self.coupon.feed(now, None)
+            return
+        anchor = None
+        if self._minimap_body is not None:
+            anchor = couponvision.expected_top(self._minimap_body[1])
+        elif self._prayer_row is not None:
+            anchor = self._prayer_row
+        found = couponvision.find(frame, hint=self._coupon_icon, anchor=anchor)
+        if found is None:
+            if self._coupon_icon is None:
+                self._coupon_searched_at = now
+            self._coupon_icon = None
+            self.coupon.feed(now, None)
+            return
+        self._coupon_icon = (found.left, found.top)
+        self._coupon_read = {"score": round(found.score, 3), "factor": found.factor,
+                             "labels": {str(k): v for k, v in found.label_scores.items()}}
+        self.coupon.feed(now, found.factor)
+
+    def _coupon_payload(self) -> dict:
+        snap = self.coupon.snapshot(self._frame_at if self._frame_at is not None else time.monotonic())
+        return {"factor": snap.factor, "elapsed": snap.elapsed, "read": self._coupon_read}
+
+    def _coupon_rect(self) -> list[int] | None:
+        if self._coupon_icon is None:
+            return None
+        left, top = self._coupon_icon
+        return [left, top, left + couponvision.ICON_W, top + couponvision.ICON_H]
+
     def _meso_payload(self) -> dict:
         snap = self.meso.snapshot()
         if self._meso_rect is None:
@@ -1188,12 +1244,14 @@ class WebSession:
             "map_status": self.map_status if self._minimap_body is None else "",
             "meso": self._meso_payload(),
             "prayer": self._prayer_payload(),
+            "coupon": self._coupon_payload(),
             "ocr": self._take_ocr_outbox(),
             "notices": self._take_notices(),
             "learned": self._take_learned(),
             "rois": {"exp": list(rect) if rect else None,
                      "meso": list(self._meso_rect) if self._meso_rect else None,
                      "prayer": self._prayer_rect(),
+                     "coupon": self._coupon_rect(),
                      **{k: list(v) if v else None for k, v in self._rois.items()}},
         }
         if snapshot is None:

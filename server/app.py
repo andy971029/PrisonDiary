@@ -171,7 +171,9 @@ CREATE TABLE IF NOT EXISTS records (
     ip          TEXT NOT NULL,
     received_at INTEGER NOT NULL,
     owner       TEXT,
-    status      TEXT NOT NULL DEFAULT ''   -- 空字串是算進排行榜；不然是不算的原因（見 status_of）
+    status      TEXT NOT NULL DEFAULT '',  -- 空字串是算進排行榜；不然是不算的原因（見 status_of）
+    boost15_sec REAL,                      -- 活躍時間裡開著 1.5 倍經驗券的秒數；v0.55.0 以前的紀錄沒有（NULL）
+    boost2_sec  REAL                       -- 同上，2 倍經驗券
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS records_character ON records (character, end_at);
 CREATE INDEX IF NOT EXISTS records_end ON records (end_at);
@@ -332,7 +334,20 @@ def validate(raw: object, now_ms: int) -> dict:
         "cum_net": cum_net,
         "active_sec": active_sec,
         "idle_sec": float(_number(raw, "idleSec", 0, MAX_SEC)),
+        "boost15_sec": _boost(raw, "boost15Sec", active_sec),
+        "boost2_sec": _boost(raw, "boost2Sec", active_sec),
     }
+
+
+def _boost(raw: dict, key: str, active_sec: float) -> float | None:
+    """加倍券用了幾秒（算在活躍時間裡）。舊版網頁沒有這一欄，是 None；超過活躍時間的截到活躍時間。"""
+    if raw.get(key) is None:
+        return None
+    return min(float(_number(raw, key, 0, MAX_SEC)), active_sec)
+
+
+def _round(value: float | None) -> int | None:
+    return None if value is None else round(value)
 
 
 class Names:
@@ -643,6 +658,10 @@ class Store:
         # status 欄也是後來才加的；不管新舊，每次啟動都照目前的名稱清單重算一次
         if "status" not in {row[1] for row in self._db.execute("PRAGMA table_info(records)")}:
             self._db.execute("ALTER TABLE records ADD COLUMN status TEXT NOT NULL DEFAULT ''")
+        # 加倍券時間（v0.55.0）也是後來才加的；舊紀錄留 NULL，代表「不知道」，不是沒開
+        for column in ("boost15_sec", "boost2_sec"):
+            if column not in {row[1] for row in self._db.execute("PRAGMA table_info(records)")}:
+                self._db.execute(f"ALTER TABLE records ADD COLUMN {column} REAL")
         self._restatus()
         # 門檻是後來才加的：之前收下的短紀錄在啟動時清掉
         self._db.execute("DELETE FROM records WHERE active_sec < ?", (MIN_ACTIVE_SEC,))
@@ -704,9 +723,9 @@ class Store:
                 self._check_room()
                 self._db.executemany(
                     "INSERT INTO records (uid, character, job, level, map_id, map_name, start_at, end_at,"
-                    " cum_net, active_sec, idle_sec, ip, received_at, owner, status)"
+                    " cum_net, active_sec, idle_sec, ip, received_at, owner, status, boost15_sec, boost2_sec)"
                     " VALUES (:uid, :character, :job, :level, :map_id, :map_name, :start_at, :end_at,"
-                    " :cum_net, :active_sec, :idle_sec, :ip, :received_at, :owner, :status)"
+                    " :cum_net, :active_sec, :idle_sec, :ip, :received_at, :owner, :status, :boost15_sec, :boost2_sec)"
                     " ON CONFLICT (uid) DO NOTHING",
                     rows,
                 )
@@ -937,7 +956,7 @@ class Store:
             where.append("status <> ''")
         clause = (" WHERE " + " AND ".join(where)) if where else ""
         cols = ("uid", "character", "job", "level", "map_id", "map_name", "start_at", "end_at", "cum_net",
-                "active_sec", "idle_sec", "ip", "received_at", "owner", "status")
+                "active_sec", "idle_sec", "ip", "received_at", "owner", "status", "boost15_sec", "boost2_sec")
         with self._lock:
             total = self._db.execute(f"SELECT COUNT(*) FROM records{clause}", args).fetchone()[0]
             rows = self._db.execute(
@@ -1044,7 +1063,7 @@ class Store:
             # 只有一個 MAX() 時，SQLite 保證沒聚合的欄位取自最大值那一列，所以等級、地圖是那一筆紀錄的
             rate = self._db.execute(
                 "SELECT character, job, level, map_name, MAX(cum_net * 3600.0 / active_sec) AS best,"
-                " active_sec, end_at"
+                " active_sec, end_at, boost15_sec, boost2_sec"
                 " FROM records r WHERE end_at >= ? AND status = ''"
                 " GROUP BY character ORDER BY best DESC, character LIMIT ?",
                 (since, limit),
@@ -1063,8 +1082,8 @@ class Store:
                 ],
                 "rate": [
                     {"character": c, "job": j, "level": lv, "mapName": m, "rate": round(best),
-                     "activeSec": round(sec), "endAt": end}
-                    for c, j, lv, m, best, sec, end in rate
+                     "activeSec": round(sec), "endAt": end, "boost15Sec": _round(b15), "boost2Sec": _round(b2)}
+                    for c, j, lv, m, best, sec, end, b15, b2 in rate
                 ],
                 "level": [{"character": c, "job": j or "", "level": top} for c, j, top, _ in level],
             }
@@ -1103,7 +1122,8 @@ class Store:
                 args.append((level - 1) // LEVEL_BAND)
             rows = self._db.execute(
                 f"SELECT map_name, job, {band} AS band, SUM(cum_net) * 3600.0 / SUM(active_sec) AS rate,"
-                " SUM(cum_net), SUM(active_sec), COUNT(*), COUNT(DISTINCT character)"
+                " SUM(cum_net), SUM(active_sec), COUNT(*), COUNT(DISTINCT character),"
+                " SUM(boost15_sec), SUM(boost2_sec)"
                 f" FROM records WHERE {where} GROUP BY map_name, job, band"
                 " ORDER BY rate DESC, map_name, job LIMIT ?",
                 (*args, limit),
@@ -1117,8 +1137,9 @@ class Store:
                 "levels": [b * LEVEL_BAND + 1 for b in bands],
                 "rows": [
                     {"mapName": m, "job": j, "levelFrom": b * LEVEL_BAND + 1, "levelTo": (b + 1) * LEVEL_BAND,
-                     "rate": round(rate), "exp": total, "activeSec": round(sec), "records": n, "characters": who}
-                    for m, j, b, rate, total, sec, n, who in rows
+                     "rate": round(rate), "exp": total, "activeSec": round(sec), "records": n, "characters": who,
+                     "boost15Sec": _round(b15), "boost2Sec": _round(b2)}
+                    for m, j, b, rate, total, sec, n, who, b15, b2 in rows
                 ],
             }
             # 篩選條件是使用者給的，組合沒有上限；快取太多就整個清掉，免得被亂給的條件塞滿記憶體
@@ -1502,13 +1523,14 @@ function renderRecords(rows) {
   $("#next").disabled = state.offset + rows.length >= state.total;
   $("#wrap").replaceChildren(table(
     [["收到"], ["角色"], ["職業"], ["Lv", "num"], ["地圖"], ["開始"], ["結束"], ["經驗", "num"], ["經驗/時", "num"],
-     ["活躍(分)", "num"], ["閒置(分)", "num"], ["狀態"], ["IP"], ["使用者"], ["uid"]],
+     ["活躍(分)", "num"], ["閒置(分)", "num"], ["1.5倍(分)", "num"], ["2倍(分)", "num"], ["狀態"], ["IP"], ["使用者"], ["uid"]],
     rows.map((r) => [
       [when(r.received_at)], [filterLink("character", r.character)], [r.job || "—", r.job ? "" : "mute"],
       [r.level ?? "—", "num"], [r.map_name || "—", r.map_name ? "" : "mute", r.map_id],
       [when(r.start_at)], [when(r.end_at)], [num(r.cum_net), "num"],
       [num(r.active_sec > 0 ? r.cum_net * 3600 / r.active_sec : null), "num"],
       [mins(r.active_sec), "num"], [mins(r.idle_sec), "num"],
+      [r.boost15_sec == null ? "—" : mins(r.boost15_sec), "num"], [r.boost2_sec == null ? "—" : mins(r.boost2_sec), "num"],
       [r.status || "算", r.status ? "bad" : "mute"],
       [filterLink("ip", r.ip), "mono"], [filterLink("owner", r.owner || "", short(r.owner)), "", r.owner || ""],
       [r.uid.slice(0, 8), "mono", r.uid],
