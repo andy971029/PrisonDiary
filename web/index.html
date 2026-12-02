@@ -646,7 +646,6 @@
   .runway-outfit .ic.swatch { background: var(--swatch); }
   .runway-outfit small { display: block; font-size: 12px; color: var(--muted); }
   .runway-outfit b { display: block; font-weight: 600; overflow-wrap: anywhere; }
-  .runway-dlg .note { margin-top: 12px; }
   @keyframes runway-sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
   @media (prefers-reduced-motion: reduce) { .runway-beam { animation: none; } }
   #rank-runway { overflow-y: auto; margin-right: -12px; padding-right: 12px; }
@@ -1235,7 +1234,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.59.1</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.59.2</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1741,7 +1740,6 @@
   <h2 id="runway-dlg-name"></h2>
   <p class="runway-dlg-sub" id="runway-dlg-sub"></p>
   <ul class="runway-outfit" id="runway-outfit"></ul>
-  <p class="note">套用後，紙娃娃上目前的造型會被換成這一套；儲存格裡存的造型不受影響。</p>
   <div class="btns"><button type="button" class="secondary lead" id="runway-dlg-close">關閉</button><button type="button" class="go" id="runway-dlg-apply">套用到紙娃娃</button></div>
 </dialog>
 <dialog id="news-dlg" class="settings news" aria-label="公告">
@@ -1753,6 +1751,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.59.2", "date": "2026-12-03", "notes": ["伸展台的時裝清單拿掉底下那行套用說明，畫面更簡潔。"]},
   {"v": "0.59.1", "date": "2026-12-03", "notes": ["主舞台上方也加了一條鑲金邊的燈架，金色聚光燈都掛在同一條橫桿上、高度一致，跟下面那區的燈架對齊。"]},
   {"v": "0.59.0", "date": "2026-12-03", "notes": ["點名模伸展台上的角色，會列出他身上的膚色、髮型、臉型與每一件時裝；按「套用到紙娃娃」就把整套換到紙娃娃上試穿（紙娃娃上原本的造型會被換掉，儲存格裡存的不受影響）。", "主舞台側面的兩條細金線改成正中間一條弧形的金色腰帶；聚光燈的光圈改落在舞台頂面。", "伸展台每一格改成一樣寬、一列五個，下面那區不再因為角色動作範圍大小而間距不一。", "下面那區每一列上方加了一條燈架，每個角色頭上掛一盞冷白色的燈往下打光。"]},
   {"v": "0.58.0", "date": "2026-12-03", "notes": ["名模伸展台改成會動的劇場：每個角色站在自己的舞台上，跟紙娃娃一樣自動輪播站立、走路、跳躍、坐下、攻擊等所有動作，翅膀之類的特效完整播放、不會被切掉。", "指定的幾位站在最上面的主舞台：金邊大理石舞台，加上會輕輕擺動的聚光燈。"]},
