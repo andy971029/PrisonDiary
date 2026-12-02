@@ -322,6 +322,41 @@ class BoardsTest(unittest.TestCase):
         self.assertEqual([(r["character"], r["exp"]) for r in recent["exp"]], [("小華", 900_000), ("阿明", 360_000)])
         self.assertEqual(len(self.store.boards(limit=1, now_ms=NOW)["exp"]), 1)
 
+    def test_period_is_calendar_week_or_month_in_taiwan_time(self):
+        import datetime as dt
+        tw = dt.timezone(dt.timedelta(hours=8))
+        ms = lambda *a: int(dt.datetime(*a, tzinfo=tw).timestamp() * 1000)
+        # 2026-12-02 是星期三：這週從 11/30（一）00:00 起，這個月從 12/1 00:00 起
+        now = ms(2026, 12, 2, 15, 0)
+        self.assertEqual(app.window_start(now, "week"), ms(2026, 11, 30))
+        self.assertEqual(app.window_start(now, "month"), ms(2026, 12, 1))
+        # 星期日深夜還是同一週；台灣時間週一 00:00（UTC 還是星期日）就換新的一週
+        self.assertEqual(app.window_start(ms(2026, 12, 6, 23, 59), "week"), ms(2026, 11, 30))
+        self.assertEqual(app.window_start(ms(2026, 12, 7, 0, 0), "week"), ms(2026, 12, 7))
+        self.assertEqual(app.window_start(ms(2026, 12, 7, 0, 30), "week"), ms(2026, 12, 7))
+        # 月底最後一刻、跨年的 1 號
+        self.assertEqual(app.window_start(ms(2026, 12, 31, 23, 59), "month"), ms(2026, 12, 1))
+        self.assertEqual(app.window_start(ms(2027, 1, 1, 0, 0), "month"), ms(2027, 1, 1))
+        self.assertEqual(app.window_start(ms(2027, 1, 1, 0, 0), "week"), ms(2026, 12, 28))
+        # 沒給 period：舊的 days、全部
+        self.assertEqual(app.window_start(now, None, 7), now - 7 * app.DAY_MS)
+        self.assertEqual(app.window_start(now), 0)
+
+    def test_period_filters_boards(self):
+        week = app.window_start(NOW, "week")
+        out = self.store.boards(now_ms=NOW, period="week")
+        self.assertEqual((out["period"], out["since"]), ("week", week))
+        expected = sorted({r["character"] for r in self.store.boards(now_ms=NOW)["exp"]})
+        self.assertTrue(all(r["character"] in expected for r in out["exp"]))
+        # 這週一 00:00 前一刻結束的那段不算，剛好在那一刻結束的算
+        self.store.add([record(10, character="週日", startAt=week - HOUR - 1, endAt=week - 1),
+                        record(11, character="週一", startAt=week - HOUR, endAt=week)], "::1", NOW)
+        names = [r["character"] for r in self.store.boards(now_ms=NOW, period="week")["exp"]]
+        self.assertIn("週一", names)
+        self.assertNotIn("週日", names)
+        rows = self.store.training(now_ms=NOW, period="month")
+        self.assertEqual(rows["since"], app.window_start(NOW, "month"))
+
     def test_board_never_leaks_uid_or_ip(self):
         text = json.dumps(self.store.boards(now_ms=NOW))
         self.assertNotIn(uid(1), text)
@@ -774,6 +809,10 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(self.store.count(), 0)
         self.assertEqual(self.call("POST", "/api/nope", {"records": [record(1)]})[0], 404)
         self.assertEqual(self.call("GET", "/api/leaderboard?days=abc")[0], 400)
+        self.assertEqual(self.call("GET", "/api/leaderboard?period=year")[0], 400)
+        self.assertEqual(self.call("GET", "/api/training?period=day")[0], 400)
+        status, _, raw = self.call("GET", "/api/leaderboard?period=week")
+        self.assertEqual((status, json.loads(raw)["period"]), (200, "week"))
         self.assertEqual(self.call("GET", "/api/leaderboard?limit=100000")[0], 400)
         self.assertEqual(self.call("GET", "/nope")[0], 404)
         self.assertEqual(self.call("DELETE", "/api/records/not-a-uid")[0], 404)

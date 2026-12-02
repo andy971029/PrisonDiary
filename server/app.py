@@ -43,8 +43,9 @@ uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登
                                （使用者把別台電腦、別的瀏覽器的裝置代碼貼過來時，網頁先叫這個再換掉自己的金鑰）
     POST   /api/looks          {"key", "character", "look"}，設那個角色的造型；look 給 null 是拿掉。沒傳過那個角色的紀錄回 403
     POST   /api/looks/mine     {"key"}，回這把金鑰名下的角色與各自目前的造型 {"characters": [{character, look}]}
-    GET    /api/leaderboard    ?days=7&limit=50，回三個個人榜（總經驗、最高效率、等級），looks 是榜上有設造型的角色各自的造型
-    GET    /api/training       ?days=7&job=法師&level=35&limit=100，回練功榜：地圖 × 職業 × 等級區間的平均效率
+    GET    /api/leaderboard    ?period=week&limit=50，回三個個人榜（總經驗、最高效率、等級），looks 是榜上有設造型的角色各自的造型
+                               period 是 week（這週一起）或 month（這個月 1 號起），照台灣時間；舊的 days=7（最近幾天）照樣能用
+    GET    /api/training       ?period=week&job=法師&level=35&limit=100，回練功榜：地圖 × 職業 × 等級區間的平均效率
     POST   /api/glyphs         {"key"?, "glyphs": [{kind, char, h, w, bits, value, frame, source, version}]}，
                                網頁靠 OCR 學會的字形（楓幣、等級），回 {"accepted": 筆數, "rejected": 筆數}。
                                只收不出：之後直接讀資料檔，整理各台電腦學到的長相、挑出可以放進內建字形的
@@ -138,6 +139,8 @@ DISCORD_PREFIXES = ("https://discord.com/api/webhooks/", "https://discordapp.com
 UID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 EARLIEST_MS = 1_577_836_800_000   # 2020-01-01，比這更早的時間一定是壞資料
 DAY_MS = 86_400_000
+TW_OFFSET_MS = 8 * 3_600_000      # 周榜、月榜照台灣時間（UTC+8，沒有日光節約）切
+PERIODS = ("week", "month")
 MAX_SEC = 30 * 86_400             # 一段紀錄不可能超過 30 天
 MAX_EXP = 10 ** 13
 # 每小時經驗超過這個量的紀錄不算排行榜：一定是經驗值讀錯位數（2026-11 有一筆每小時 44 億）。
@@ -350,6 +353,20 @@ def _boost(raw: dict, key: str, active_sec: float) -> float | None:
 
 def _round(value: float | None) -> int | None:
     return None if value is None else round(value)
+
+
+def window_start(now_ms: int, period: str | None = None, days: int | None = None) -> int:
+    """排行榜只算結束時間在這之後的紀錄（毫秒）。period 是自然週、自然月，照台灣時間切：
+    week 從這週一 00:00 起、month 從這個月 1 號 00:00 起；沒給 period 就看 days（最近幾天），都沒給是全部。"""
+    if period in PERIODS:
+        day = (now_ms + TW_OFFSET_MS) // DAY_MS               # 台灣時間的第幾天（1970-01-01 是第 0 天，星期四）
+        if period == "week":
+            start = day - (day + 3) % 7                         # 往回退到星期一
+        else:
+            d = time.gmtime(day * 86_400)
+            start = day - (d.tm_mday - 1)                       # 往回退到 1 號
+        return start * DAY_MS - TW_OFFSET_MS
+    return now_ms - days * DAY_MS if days else 0
 
 
 class Names:
@@ -1044,16 +1061,18 @@ class Store:
             where = " WHERE status = ''" if counted else ""
             return self._db.execute(f"SELECT COUNT(*) FROM records{where}").fetchone()[0]
 
-    def boards(self, days: int | None = None, limit: int = 50, now_ms: int | None = None) -> dict:
-        """三個榜，每個角色一列。days 給了就只算結束時間在最近這幾天內的紀錄。不算數的紀錄（status 不是空的）不看。"""
+    def boards(self, days: int | None = None, limit: int = 50, now_ms: int | None = None,
+               period: str | None = None) -> dict:
+        """三個榜，每個角色一列。period 給了（week、month）就只算結束時間在這一週（週一起）、這個月內的紀錄，
+        沒給 period 但給了 days 就只算最近這幾天內的。不算數的紀錄（status 不是空的）不看。"""
         now = time.monotonic()
-        key = (days, limit)
+        key = (period, days, limit)
         with self._lock:
             hit = self._boards.get(key)
             if hit and now - hit[0] < BOARD_TTL and now_ms is None:
                 return hit[1]
             now_ms = int(time.time() * 1000) if now_ms is None else now_ms
-            since = now_ms - days * DAY_MS if days else 0
+            since = window_start(now_ms, period, days)
             # 職業取該角色最近一筆有讀到職業的（轉職後名字不變、職業會變）
             job = ("(SELECT job FROM records j WHERE j.character = r.character AND j.job <> '' AND j.status = ''"
                    " ORDER BY j.end_at DESC LIMIT 1)")
@@ -1078,6 +1097,8 @@ class Store:
             ).fetchall()
             out = {
                 "days": days,
+                "period": period,
+                "since": since,
                 "exp": [
                     {"character": c, "job": j or "", "level": lv, "exp": total, "activeSec": round(sec), "records": n}
                     for c, j, lv, total, sec, n in exp
@@ -1100,20 +1121,20 @@ class Store:
             return out
 
     def training(self, days: int | None = None, job: str | None = None, level: int | None = None,
-                 limit: int = 100, now_ms: int | None = None) -> dict:
+                 limit: int = 100, now_ms: int | None = None, period: str | None = None) -> dict:
         """練功榜：同一張地圖、同一個職業、同一個等級區間的紀錄合起來，總經驗 ÷ 總活躍時間，效率高的在前。
 
         地圖用名字分（同一張圖的像素指紋可能不只一個）；不算數的紀錄（沒讀到地圖、職業或等級、女神組隊任務等）不看。
         job、level 給了就只看那個職業、那個等級所在的區間。jobs、levels 是這段期間內有資料的選項，給網頁做篩選。
         """
         now = time.monotonic()
-        key = ("training", days, job, level, limit)
+        key = ("training", period, days, job, level, limit)
         with self._lock:
             hit = self._boards.get(key)
             if hit and now - hit[0] < BOARD_TTL and now_ms is None:
                 return hit[1]
             now_ms = int(time.time() * 1000) if now_ms is None else now_ms
-            since = now_ms - days * DAY_MS if days else 0
+            since = window_start(now_ms, period, days)
             base = "end_at >= ? AND status = ''"
             band = f"(level - 1) / {LEVEL_BAND}"
             where, args = base, [since]
@@ -1136,6 +1157,8 @@ class Store:
                 f"SELECT DISTINCT {band} AS band FROM records WHERE {base} ORDER BY band", (since,))]
             out = {
                 "days": days,
+                "period": period,
+                "since": since,
                 "jobs": jobs,
                 "levels": [b * LEVEL_BAND + 1 for b in bands],
                 "rows": [
@@ -1723,10 +1746,14 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 self._error(400, "days 與 limit 要是整數")
                 return
+            period = query["period"][0] if "period" in query else None
             if (days is not None and not 1 <= days <= 3650) or not 1 <= limit <= MAX_LIMIT:
                 self._error(400, "days 或 limit 超出範圍")
                 return
-            self._json(200, self.store.boards(days, limit))
+            if period is not None and period not in PERIODS:
+                self._error(400, "period 只能是 week 或 month")
+                return
+            self._json(200, self.store.boards(days, limit, period=period))
         elif url.path == "/api/training":
             query = parse_qs(url.query)
             try:
@@ -1741,7 +1768,11 @@ class Handler(BaseHTTPRequestHandler):
                     or (level is not None and not 1 <= level <= 300) or (job is not None and len(job) > 24)):
                 self._error(400, "days、level、limit 或 job 超出範圍")
                 return
-            self._json(200, self.store.training(days, job or None, level, limit))
+            period = query["period"][0] if "period" in query else None
+            if period is not None and period not in PERIODS:
+                self._error(400, "period 只能是 week 或 month")
+                return
+            self._json(200, self.store.training(days, job or None, level, limit, period=period))
         else:
             self._error(404, "沒有這個路徑")
 
