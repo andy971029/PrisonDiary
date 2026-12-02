@@ -575,7 +575,6 @@
   .runway-plate small { font: 400 12px var(--body); color: var(--hall-dim); }
   .runway-plate small:empty { display: none; }
   /* 主舞台的角色 */
-  .runway-stars li { padding-top: 64px; }
   .runway-stars .runway-floor { width: 156px; height: 58px; margin-top: -15px; }
   .runway-stars .runway-floor::after { height: 30px;
     background: radial-gradient(60% 60% at 50% 45%, #fff7dc 0%, #e9dcc0 38%, #b8a684 75%, #8e7c5a 100%);
@@ -600,11 +599,11 @@
   .runway-pool { position: absolute; z-index: 2; top: -10px; left: 50%; width: 210px; height: 50px; margin-left: -105px;
     border-radius: 50%; pointer-events: none; mix-blend-mode: screen;
     background: radial-gradient(closest-side, rgb(255 240 200 / .42), rgb(255 230 170 / .12) 60%, transparent); }
-  /* 下面那區：每一列上方橫跨一條金屬燈架（truss），每個角色正上方掛一盞燈往下打冷白色的光；光束細、比較暗、不擺動，
-     主舞台的金色聚光燈還是最醒目。同一列的格子拉成一樣高（角色與舞台靠底），燈才都掛在同一條橫桿上 */
-  .runway-crowd { align-items: stretch; }
-  .runway-crowd li { justify-content: flex-end; padding-top: 52px; }
-  .runway-crowd li::before { content: ""; position: absolute; z-index: 1; top: 6px; left: -7px; right: -7px; height: 14px; pointer-events: none;
+  /* 燈架：每一列上方橫跨一條金屬燈架（truss），每個角色正上方吊一盞燈往下打光。同一列的格子拉成一樣高（角色與舞台靠底），
+     燈才都掛在同一條橫桿上、高度一致。主舞台的燈架鑲金邊、燈罩大一點、暖光、光束會擺；下面那區冷白色、光束細、比較暗、不擺動 */
+  .runway-band { align-items: stretch; }
+  .runway-band li { justify-content: flex-end; padding-top: 52px; }
+  .runway-band li::before { content: ""; position: absolute; z-index: 1; top: 6px; left: -7px; right: -7px; height: 14px; pointer-events: none;
     background:
       linear-gradient(#8a93a8, #4c5366) top / 100% 3px no-repeat,
       linear-gradient(#4c5366, #2c3140) bottom / 100% 3px no-repeat,
@@ -612,7 +611,7 @@
       repeating-linear-gradient(-60deg, transparent 0 6px, #474e63 6px 7.5px, transparent 7.5px 13px);
     filter: drop-shadow(0 3px 4px rgb(0 0 0 / .6)); }
   /* 燈具：吊在橫桿下面的小燈罩，底下的燈泡亮著 */
-  .runway-crowd li::after { content: ""; position: absolute; z-index: 1; top: 18px; left: 50%; width: 22px; height: 14px; margin-left: -11px;
+  .runway-band li::after { content: ""; position: absolute; z-index: 1; top: 18px; left: 50%; width: 22px; height: 14px; margin-left: -11px;
     border-radius: 3px 3px 9px 9px; pointer-events: none;
     background: linear-gradient(90deg, #1d212c, #4a5164 45%, #2a2f3c);
     box-shadow: inset 0 -3px 0 #cfe3ff, 0 4px 12px 2px rgb(170 205 255 / .35); }
@@ -622,6 +621,19 @@
   .runway-crowd .runway-beam::after { display: none; }
   .runway-crowd .runway-pool { width: 170px; margin-left: -85px; top: -8px; height: 42px;
     background: radial-gradient(closest-side, rgb(200 225 255 / .22), rgb(190 215 255 / .07) 60%, transparent); }
+  /* 主舞台的燈架：上下橫桿是金色的 */
+  .runway-stars li::before {
+    background:
+      linear-gradient(#fff0b8, var(--gold) 60%, #8a6418) top / 100% 3px no-repeat,
+      linear-gradient(var(--gold), #6d5212) bottom / 100% 3px no-repeat,
+      repeating-linear-gradient(60deg, transparent 0 6px, #6b6250 6px 7.5px, transparent 7.5px 13px),
+      repeating-linear-gradient(-60deg, transparent 0 6px, #575040 6px 7.5px, transparent 7.5px 13px); }
+  .runway-stars li::after { top: 18px; width: 28px; height: 17px; margin-left: -14px; border-radius: 3px 3px 11px 11px;
+    background: linear-gradient(90deg, #2a2210, #8a7444 45%, #3a2f17);
+    box-shadow: inset 0 -3px 0 #fff4cc, 0 0 0 1px #6d5212, 0 5px 16px 4px rgb(255 220 140 / .4); }
+  .runway-stars .runway-beam { top: 33px; height: calc(100% - 79px); }
+  .runway-stars .runway-beam::before { inset: 0; }
+  .runway-stars .runway-beam::after { display: none; }
   .runway-stars li:nth-child(2n) .runway-beam { animation-delay: -3.5s; }
   .runway-stars li:nth-child(3n) .runway-beam { animation-duration: 9s; }
   /* 點伸展台上的角色彈出的視窗：他身上的膚色、髮型、臉型與每一件時裝 */
@@ -1223,7 +1235,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.59.0</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.59.1</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1741,6 +1753,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.59.1", "date": "2026-12-03", "notes": ["主舞台上方也加了一條鑲金邊的燈架，金色聚光燈都掛在同一條橫桿上、高度一致，跟下面那區的燈架對齊。"]},
   {"v": "0.59.0", "date": "2026-12-03", "notes": ["點名模伸展台上的角色，會列出他身上的膚色、髮型、臉型與每一件時裝；按「套用到紙娃娃」就把整套換到紙娃娃上試穿（紙娃娃上原本的造型會被換掉，儲存格裡存的不受影響）。", "主舞台側面的兩條細金線改成正中間一條弧形的金色腰帶；聚光燈的光圈改落在舞台頂面。", "伸展台每一格改成一樣寬、一列五個，下面那區不再因為角色動作範圍大小而間距不一。", "下面那區每一列上方加了一條燈架，每個角色頭上掛一盞冷白色的燈往下打光。"]},
   {"v": "0.58.0", "date": "2026-12-03", "notes": ["名模伸展台改成會動的劇場：每個角色站在自己的舞台上，跟紙娃娃一樣自動輪播站立、走路、跳躍、坐下、攻擊等所有動作，翅膀之類的特效完整播放、不會被切掉。", "指定的幾位站在最上面的主舞台：金邊大理石舞台，加上會輕輕擺動的聚光燈。"]},
   {"v": "0.57.3", "date": "2026-12-02", "notes": ["修正角色名字時，如果正確的名字已經有排行榜造型，讀錯的名字上的造型會一起刪掉，不再留下沒有紀錄的空殼。"]},
