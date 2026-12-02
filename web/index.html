@@ -1120,7 +1120,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.56.0</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.56.1</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1623,6 +1623,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.56.1", "date": "2026-12-02", "notes": ["紙娃娃儲存格的縮圖和排行榜上的角色，現在會畫出翅膀之類的道具特效（例如藍寶石之翼），跟預覽畫面一致。", "以前存的儲存格縮圖，打開紙娃娃頁籤時會自動重拍一次補上特效。"]},
   {"v": "0.56.0", "date": "2026-12-02", "notes": ["經驗收益的加倍時間改成一列「經驗值 buff 統計」：1.5 倍券、2 倍券、神聖祈禱三個圖示，後面接著這一段練功開著它的時間。小浮窗不再顯示加倍時間。", "神聖祈禱一定會辨識，設定裡拿掉了「辨識神聖祈禱」開關。", "歷史紀錄多一欄「祈禱」，練功排行榜也多一欄，1.5 倍、2 倍、祈禱各開了多久一起看。這一版以前的紀錄沒有祈禱時間。"]},
   {"v": "0.55.3", "date": "2026-12-02", "notes": ["經驗收益右上角的加倍按鈕前面加上「預覽：」，表示它只是照倍數試算顯示，跟自動偵測的加倍券時間無關。"]},
   {"v": "0.55.2", "date": "2026-12-02", "notes": ["拿掉「目前加倍」，加倍時間（1.5 倍 / 2 倍）搬到「活躍 / 閒置」左邊，經驗收益和小浮窗都少一列。", "練功排行榜的「加倍佔比」改成「1.5 倍」「2 倍」兩欄，直接寫出各開了多久，滑過數字看佔累計活躍多少。"]},
@@ -5249,6 +5250,23 @@ async function dollOpen() {
   dollRenderCats();
   dollRenderGrid();
   dollRefresh();
+  dollReshootSlots();
+}
+// 縮圖從 v0.56.1 起含翅膀之類的特效（shot: 2）；舊版存的縮圖少了特效，開頁籤時在背景照那格的造型重拍一次
+const DOLL_SHOT = 2;
+async function dollReshootSlots() {
+  let changed = false;
+  for (const slot of doll.slots) {
+    if (!slot?.pic || slot.shot === DOLL_SHOT) continue;
+    try {
+      slot.pic = await dollPortrait(slot, null) || slot.pic;
+      slot.shot = DOLL_SHOT;
+      changed = true;
+    } catch { /* 那格的圖讀不到：留舊縮圖，下次開再試 */ }
+  }
+  if (!changed) return;
+  dollRenderSlots();
+  dollSave();
 }
 // 只抓這件那一段；伺服器不認 Range 會回整包（200），那就整包留著自己切，同一包不再下載第二次
 async function dollBytes({ pack, at, json, img }) {
@@ -5379,7 +5397,8 @@ function dollEffectFrame(rows, time) {
   while (t >= rows[i][1]) t -= rows[i++][1];
   return { row: rows[i], left: rows[i][1] - t };
 }
-function dollCompose(action, index) {
+// effTime：特效播到第幾毫秒，不給就跟著畫布的動畫走；拍照固定給 0，同一套造型每次拍出來才一樣
+function dollCompose(action, index, effTime = dollEffTime()) {
   let pending = doll.ready.flatMap((x) => dollParts(x, action, index));
   // 帽子這一格沒有圖就不遮頭髮，不然會變光頭
   const cap = doll.ready.find((x) => x.id === doll.worn.cap)?.file;
@@ -5410,7 +5429,7 @@ function dollCompose(action, index) {
   for (const { file, id } of doll.ready) {
     const key = dollEffectKey(file, action);
     if (!key) continue;
-    const part = file.p[dollEffectFrame(file.e[key], dollEffTime()).row[0]];
+    const part = file.p[dollEffectFrame(file.e[key], effTime).row[0]];
     if (part) placed.push({ file, part, effect: true, ...dollEffectPlace(id, key, anchors, part) });
   }
   // 被遮住的部位（頭、臉、頭髮）照樣放，骨架點還要給別人用（面具遮了頭，帽子還是錨在頭上），只是不畫
@@ -5637,10 +5656,10 @@ function dollRenderSlots() {
     <small>${i + 1}</small>${slot?.pic ? `<img src="${slot.pic}" alt="">` : "原始狀態"}
     <button type="button" class="doll-slot-save" data-doll-slot-save="${i}" title="把目前的造型存進儲存格 ${i + 1}" aria-label="存進儲存格 ${i + 1}">${DOLL_SAVE_ICON}</button></div>`).join("");
 }
-// 拍一張站姿（不含特效與背景）。不給 box 就切掉透明的邊（儲存格的縮圖）；
+// 拍一張站姿（含翅膀之類的道具特效，取特效動畫的第一格；不含背景）。不給 box 就切掉透明的邊（儲存格的縮圖）；
 // 給 box { w, h, x, y } 就畫在固定大小的框裡、腳底在 (x, y)，超出框的切掉：排行榜上每個人站的位置才會一樣
 function dollSnapshot(box) {
-  const parts = dollCompose(dollBasic("stand"), 0).filter((e) => !e.effect);
+  const parts = dollCompose(dollBasic("stand"), 0, 0);
   if (!parts.length) return "";
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   if (box) {
@@ -5897,7 +5916,7 @@ $("doll-slots").addEventListener("click", async (e) => {
     // 剛換的那件還在載的話，等畫面跟上再拍縮圖
     while (!doll.ready || doll.readyToken !== doll.token) await new Promise((r) => setTimeout(r, 50));
     const i = Number(save.dataset.dollSlotSave);
-    doll.slots[i] = { ...dollLook(), pic: dollSnapshot() };
+    doll.slots[i] = { ...dollLook(), pic: dollSnapshot(), shot: DOLL_SHOT };
     doll.slot = i;
     dollSave();
     dollRenderSlots();
