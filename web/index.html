@@ -1120,7 +1120,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.56.3</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.56.4</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1623,6 +1623,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.56.4", "date": "2026-12-02", "notes": ["「停止分享並結算」按鈕改名為「停止並結算」。"]},
   {"v": "0.56.3", "date": "2026-12-02", "notes": ["周榜、月榜改成自然週、自然月：周榜從這週一 00:00 開始算，月榜從這個月 1 號 00:00 開始算（台灣時間），不再是最近 7 天、30 天。"]},
   {"v": "0.56.2", "date": "2026-12-02", "notes": ["排行榜的期間改成「周榜」「月榜」「總榜」，打開時預設顯示周榜（近 7 天）；月榜是近 30 天，總榜是全部的紀錄。"]},
   {"v": "0.56.1", "date": "2026-12-02", "notes": ["紙娃娃儲存格的縮圖和排行榜上的角色，現在會畫出翅膀之類的道具特效（例如藍寶石之翼），跟預覽畫面一致。", "以前存的儲存格縮圖，打開紙娃娃頁籤時會自動重拍一次補上特效。"]},
@@ -1874,7 +1875,7 @@ function syncButtons() {
   const share = $("share");
   share.classList.toggle("go", !sharing);
   share.classList.toggle("halt", sharing);
-  if (sharing) setBtn("share", "stop", "停止分享並結算");
+  if (sharing) setBtn("share", "stop", "停止並結算");
   else setBtn("share", "play", "分享遊戲視窗");
   setBtn("pause", paused ? "play" : "pause", paused ? "繼續" : "暫停");
   setBtn("reset", "replay", "重置");
@@ -2269,7 +2270,7 @@ function renderHistory() {
   else if (sent) where = `存在這個瀏覽器，其中 ${sent} 段已上傳排行榜`;
   $("hist-note").textContent = rows.length
     ? `共 ${records.length} 段，${where}。`
-    : "還沒有紀錄。按「停止分享並結算」或重置，確認儲存後才會出現在這裡；活躍不滿 10 分鐘的段不記錄。";
+    : "還沒有紀錄。按「停止並結算」或重置，確認儲存後才會出現在這裡；活躍不滿 10 分鐘的段不記錄。";
   for (const { seg: r, live: isLive } of rows) {
     const tr = document.createElement("tr");
     if (isLive) tr.className = "live";
