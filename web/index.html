@@ -636,6 +636,19 @@
   .runway-stars .runway-beam::after { display: none; }
   .runway-stars li:nth-child(2n) .runway-beam { animation-delay: -3.5s; }
   .runway-stars li:nth-child(3n) .runway-beam { animation-duration: 9s; }
+  /* 主舞台的匾額：用兩條金鍊吊在燈架下，排在最後面的圖層（光束、角色、特效都疊在它前面） */
+  .runway-stars { isolation: isolate; }
+  .runway-stars::before { content: "屮皮炎派對屮"; position: absolute; z-index: -1; top: 46px; left: 50%; transform: translateX(-50%);
+    width: max-content; max-width: 92%; box-sizing: border-box; padding: 12px 26px; pointer-events: none;
+    font: 700 clamp(22px, 4vw, 32px) / 1.2 "Noto Serif TC", "PMingLiU", "MingLiU", serif; letter-spacing: .18em; text-indent: .18em;
+    text-align: center; white-space: nowrap; color: var(--gold-hi);
+    text-shadow: 0 1px 0 #7a5612, 0 -1px 0 rgb(0 0 0 / .6), 0 0 14px rgb(255 205 100 / .45);
+    background: radial-gradient(120% 140% at 50% 0%, #4a1f1c, #2a0f0e 70%), #2a0f0e;
+    border: 3px solid var(--gold); border-radius: 6px;
+    box-shadow: inset 0 0 0 3px #3a1a12, inset 0 0 0 4px rgb(255 224 150 / .55), inset 0 0 22px rgb(0 0 0 / .55), 0 8px 22px rgb(0 0 0 / .5); }
+  .runway-stars::after { content: ""; position: absolute; z-index: -1; top: 13px; left: 50%; transform: translateX(-50%);
+    width: min(180px, 50%); height: 36px; pointer-events: none;
+    border-left: 2px dotted var(--gold); border-right: 2px dotted var(--gold); }
   /* 點伸展台上的角色彈出的視窗：他身上的膚色、髮型、臉型與每一件時裝 */
   dialog.runway-dlg h2 { margin-bottom: 2px; font-size: 20px; letter-spacing: .04em; }
   .runway-dlg-sub { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
@@ -1234,7 +1247,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.59.2</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.59.3</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1751,6 +1764,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.59.3", "date": "2026-12-03", "notes": ["主舞台的燈架下吊了一塊「屮皮炎派對屮」的匾額，放在最後面，聚光燈和角色都疊在它前面。"]},
   {"v": "0.59.2", "date": "2026-12-03", "notes": ["伸展台的時裝清單拿掉底下那行套用說明，畫面更簡潔。"]},
   {"v": "0.59.1", "date": "2026-12-03", "notes": ["主舞台上方也加了一條鑲金邊的燈架，金色聚光燈都掛在同一條橫桿上、高度一致，跟下面那區的燈架對齊。"]},
   {"v": "0.59.0", "date": "2026-12-03", "notes": ["點名模伸展台上的角色，會列出他身上的膚色、髮型、臉型與每一件時裝；按「套用到紙娃娃」就把整套換到紙娃娃上試穿（紙娃娃上原本的造型會被換掉，儲存格裡存的不受影響）。", "主舞台側面的兩條細金線改成正中間一條弧形的金色腰帶；聚光燈的光圈改落在舞台頂面。", "伸展台每一格改成一樣寬、一列五個，下面那區不再因為角色動作範圍大小而間距不一。", "下面那區每一列上方加了一條燈架，每個角色頭上掛一盞冷白色的燈往下打光。"]},
