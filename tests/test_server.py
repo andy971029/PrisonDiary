@@ -527,6 +527,17 @@ class LooksTest(unittest.TestCase):
         ], key=lambda c: c["character"]))
         self.assertNotIn(self.a, json.dumps(self.store.runway()))
 
+    def test_runway_skips_looks_left_on_a_name_without_counted_records(self):
+        # 實例：o婗婗o 讀成 o盡刀o 時替 o盡刀o 設了造型，紀錄改回 o婗婗o 後（它自己也有造型）造型留在沒有紀錄的名字上
+        self.store.add([record(1, character="正名", level=60), record(2, character="讀錯", level=60),
+                        record(3, character="不算", job="沒這職業")], "::1", NOW, owner=self.a)
+        for name in ("正名", "讀錯", "不算"):
+            self.store.set_look(self.a, name, LOOK, "::1", NOW)
+        self.store.rename(self.a, ["讀錯"], "正名")
+        self.assertEqual(self.store._db.execute("SELECT COUNT(*) FROM looks WHERE character = '讀錯'").fetchone()[0], 1)
+        # 只有不算排行榜的紀錄的（不算）也不列
+        self.assertEqual([c["character"] for c in self.store.runway()["characters"]], ["正名"])
+
     def test_database_from_before_gets_the_new_column(self):
         import sqlite3
         import tempfile

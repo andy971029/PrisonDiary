@@ -45,8 +45,8 @@ uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登
     POST   /api/looks/mine     {"key"}，回這把金鑰名下的角色與各自目前的造型 {"characters": [{character, look}]}
     GET    /api/leaderboard    ?period=week&limit=50，回三個個人榜（總經驗、最高效率、等級），looks 是榜上有設造型的角色各自的造型
                                period 是 week（這週一起）或 month（這個月 1 號起），照台灣時間；舊的 days=7（最近幾天）照樣能用
-    GET    /api/runway         {"characters": [{character, job, level, look}]}，所有設了造型的角色（名模伸展台），照名字排；
-                               職業、等級取自算數的紀錄（職業是最近一筆讀到的、等級是最高的），沒有算數紀錄的是 "" 與 null
+    GET    /api/runway         {"characters": [{character, job, level, look}]}，設了造型、而且有算數紀錄的角色（名模伸展台），照名字排；
+                               職業是最近一筆讀到的、等級是最高的。名字讀錯時設的造型、紀錄改名後留下的空殼不列
     GET    /api/training       ?period=week&job=法師&level=35&limit=100，回練功榜：地圖 × 職業 × 等級區間的平均效率
     POST   /api/glyphs         {"key"?, "glyphs": [{kind, char, h, w, bits, value, frame, source, version}]}，
                                網頁靠 OCR 學會的字形（楓幣、等級），回 {"accepted": 筆數, "rejected": 筆數}。
@@ -1123,7 +1123,10 @@ class Store:
             return out
 
     def runway(self) -> dict:
-        """名模伸展台：所有設了造型的角色，附上職業與等級。跟排行榜一樣快取一分鐘，設造型時清掉。"""
+        """名模伸展台：設了造型的角色，附上職業與等級。跟排行榜一樣快取一分鐘，設造型時清掉。
+
+        只列有算數紀錄的：名字讀錯時替讀錯的名字設了造型，紀錄改回正確名字後，造型會留在一個沒有紀錄的名字上。
+        """
         now = time.monotonic()
         key = ("runway",)
         with self._lock:
@@ -1135,7 +1138,8 @@ class Store:
                 " (SELECT job FROM records j WHERE j.character = l.character AND j.job <> '' AND j.status = ''"
                 "  ORDER BY j.end_at DESC LIMIT 1),"
                 " (SELECT MAX(level) FROM records v WHERE v.character = l.character AND v.status = '')"
-                " FROM looks l ORDER BY l.character",
+                " FROM looks l WHERE EXISTS (SELECT 1 FROM records r WHERE r.character = l.character AND r.status = '')"
+                " ORDER BY l.character",
             ).fetchall()
             out = {"characters": [{"character": c, "job": j or "", "level": lv, "look": json.loads(look)}
                                   for c, look, j, lv in rows]}
