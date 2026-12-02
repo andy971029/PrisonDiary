@@ -550,7 +550,7 @@
   .runway small:empty { display: none; }
   .runway:empty { display: none; }
   #rank-runway { overflow-y: auto; margin-right: -12px; padding-right: 12px; }
-  .rank-days[hidden] { visibility: hidden; }      /* 伸展台不分期間：藏起來但留著位置，右邊的按鈕才不會跳 */
+  .rank-days[hidden] { visibility: hidden; }      /* 練功排行榜、伸展台不分期間：藏起來但留著位置，右邊的按鈕才不會跳 */
   #rank-train table.hist td b { font: 500 15px var(--mono); }
   /* 練功排行榜的地圖名稱：圖鑑裡有這張圖的做成可以點的字（底下一條虛線），點了彈地圖小卡 */
   #rank-train table.hist button.rank-map { padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer;
@@ -1135,7 +1135,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.57.0</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.57.1</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1643,6 +1643,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.57.1", "date": "2026-12-02", "notes": ["練功排行榜拿掉周榜、月榜、總榜的切換，一律顯示全部紀錄累計的結果；周榜、月榜只留在個人排行榜。"]},
   {"v": "0.57.0", "date": "2026-12-02", "notes": ["排行榜多了「名模伸展台」：所有設了排行榜造型的角色站成一排，寫著名字、等級與職業。"]},
   {"v": "0.56.4", "date": "2026-12-02", "notes": ["「停止分享並結算」按鈕改名為「停止並結算」。"]},
   {"v": "0.56.3", "date": "2026-12-02", "notes": ["周榜、月榜改成自然週、自然月：周榜從這週一 00:00 開始算，月榜從這個月 1 號 00:00 開始算（台灣時間），不再是最近 7 天、30 天。"]},
@@ -6323,7 +6324,7 @@ async function rankLoad(force = false) {
   const period = rank.period ? `&period=${rank.period}` : "";
   const path = rank.board === "people" ? `/api/leaderboard?limit=50${period}`
     : rank.board === "runway" ? "/api/runway"
-    : `/api/training?limit=200${period}${rank.job ? `&job=${encodeURIComponent(rank.job)}` : ""}${rank.level ? `&level=${rank.level}` : ""}`;
+    : `/api/training?limit=200${rank.job ? `&job=${encodeURIComponent(rank.job)}` : ""}${rank.level ? `&level=${rank.level}` : ""}`;
   $("rank-state").textContent = "載入中…";
   rankBusy(true);       // 有快取時下一行馬上就回來，畫面還來不及畫，遮罩不會閃一下
   try {
@@ -6351,7 +6352,7 @@ function setBoard(id) {
   $("rank-people").hidden = id !== "people";
   $("rank-train").hidden = id !== "train";
   $("rank-runway").hidden = id !== "runway";
-  $("rank-days").hidden = id === "runway";      // 伸展台不分期間
+  $("rank-days").hidden = id !== "people";      // 只有個人排行榜分期間；練功排行榜一律是累計，伸展台不分期間
   try { localStorage.setItem(RANK_KEY, id); } catch { /* 存不了就算了 */ }
   if (!$("tab-rank").hidden) {
     history.replaceState(null, "", id === "people" ? "#rank" : `#rank/${id}`);
