@@ -1120,7 +1120,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.56.1</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.56.2</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1291,9 +1291,9 @@
         <button role="tab" data-board="train" aria-selected="false" aria-controls="rank-train">練功排行榜</button>
       </nav>
       <div class="boost rank-days" id="rank-days" role="radiogroup" aria-label="統計期間" title="只算結束時間在這段期間內的紀錄">
-        <button class="secondary on" role="radio" aria-checked="true" data-days="">全部</button>
-        <button class="secondary" role="radio" aria-checked="false" data-days="30">近 30 天</button>
-        <button class="secondary" role="radio" aria-checked="false" data-days="7">近 7 天</button>
+        <button class="secondary on" role="radio" aria-checked="true" data-days="7" title="近 7 天結束的紀錄">周榜</button>
+        <button class="secondary" role="radio" aria-checked="false" data-days="30" title="近 30 天結束的紀錄">月榜</button>
+        <button class="secondary" role="radio" aria-checked="false" data-days="" title="全部的紀錄">總榜</button>
       </div>
       <span class="sec-sub" id="rank-state">--</span>
       <button class="secondary" id="rank-reload">重新整理</button>
@@ -1623,6 +1623,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.56.2", "date": "2026-12-02", "notes": ["排行榜的期間改成「周榜」「月榜」「總榜」，打開時預設顯示周榜（近 7 天）；月榜是近 30 天，總榜是全部的紀錄。"]},
   {"v": "0.56.1", "date": "2026-12-02", "notes": ["紙娃娃儲存格的縮圖和排行榜上的角色，現在會畫出翅膀之類的道具特效（例如藍寶石之翼），跟預覽畫面一致。", "以前存的儲存格縮圖，打開紙娃娃頁籤時會自動重拍一次補上特效。"]},
   {"v": "0.56.0", "date": "2026-12-02", "notes": ["經驗收益的加倍時間改成一列「經驗值 buff 統計」：1.5 倍券、2 倍券、神聖祈禱三個圖示，後面接著這一段練功開著它的時間。小浮窗不再顯示加倍時間。", "神聖祈禱一定會辨識，設定裡拿掉了「辨識神聖祈禱」開關。", "歷史紀錄多一欄「祈禱」，練功排行榜也多一欄，1.5 倍、2 倍、祈禱各開了多久一起看。這一版以前的紀錄沒有祈禱時間。"]},
   {"v": "0.55.3", "date": "2026-12-02", "notes": ["經驗收益右上角的加倍按鈕前面加上「預覽：」，表示它只是照倍數試算顯示，跟自動偵測的加倍券時間無關。"]},
@@ -6070,7 +6071,7 @@ $("doll-rank-list").addEventListener("click", async (e) => {
 const RANK_KEY = "mapleexp.rank-board";
 const RANK_TTL = 60 * 1000;
 const RANK_BAND = 10;      // 等級區間的寬度，跟後端的 LEVEL_BAND 一樣
-const rank = { board: "people", days: "", job: "", level: "", cache: new Map(), turn: 0 };
+const rank = { board: "people", days: "7", job: "", level: "", cache: new Map(), turn: 0 };     // 預設周榜（近 7 天）
 // 頒獎台上的角色模型：沒設造型的是這個空的剪影，有設的由 paintPeople 換成他的紙娃娃（data-character 是角色名字）。名單的頭像也用同一個剪影。
 const RANK_DOLL = '<svg viewBox="0 0 44 64" fill="currentColor" aria-hidden="true"><circle cx="22" cy="14" r="11"/><path d="M8 62V41a14 14 0 0 1 28 0v21z"/></svg>';
 const rankNum = (n) => Math.round(n).toLocaleString();
