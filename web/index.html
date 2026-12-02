@@ -358,6 +358,9 @@
     background: repeating-linear-gradient(90deg, transparent 0, transparent calc(10% - 1px), var(--ground) calc(10% - 1px), var(--ground) 10%); }
   .bar-text { font: 400 12px var(--mono); color: var(--muted); margin-top: 6px; }
   dl.facts > .wide { grid-column: 1 / -1; }
+  dd.buffs { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+  dd.buffs > span { display: inline-flex; align-items: center; gap: 7px; }
+  dd.buffs img { width: 24px; height: 24px; border-radius: 3px; flex: none; }
   /* ---------- 楓幣 ---------- */
   .coin-num { color: var(--coin); }
   .sec-sub { font: 500 13px var(--mono); color: var(--muted); white-space: nowrap; }
@@ -1104,8 +1107,7 @@
   </div>
   <dl class="m-facts">
     <div><dt>升級剩餘</dt><dd id="m-eta">--</dd></div>
-    <div><dt>加倍 1.5 / 2 倍</dt><dd id="m-boost-times">-- / --</dd></div>
-    <div><dt>活躍 / 閒置</dt><dd id="m-times">-- / --</dd></div>
+    <div class="span2"><dt>活躍 / 閒置</dt><dd id="m-times">-- / --</dd></div>
     <div class="coin"><dt>楓幣 / hr</dt><dd id="m-meso-rate">--</dd></div>
     <div class="coin"><dt>目前楓幣</dt><dd id="m-meso-cur">--</dd></div>
     <div class="coin"><dt>總累計楓幣</dt><dd id="m-meso-total">--</dd></div>
@@ -1118,7 +1120,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.55.3</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.56.0</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1178,8 +1180,8 @@
         <div><dt>目前總累計經驗</dt><dd><span id="st-total">--</span><small class="pct-sub" id="st-total-p"></small></dd></div>
         <div><dt>升級剩餘時間</dt><dd id="eta">--</dd></div>
         <div><dt>還差</dt><dd id="remaining">--</dd></div>
-        <div title="這一段練功（同角色、同等級、同地圖）裡，開著 1.5 倍券與 2 倍券的活躍時間；結算時會記進歷史紀錄與排行榜"><dt>加倍時間 1.5 倍 / 2 倍</dt><dd id="boost-times">-- / --</dd></div>
-        <div><dt>活躍 / 閒置</dt><dd id="times">-- / --</dd></div>
+        <div class="wide"><dt>活躍 / 閒置</dt><dd id="times">-- / --</dd></div>
+        <div class="wide" title="這一段練功（同角色、同等級、同地圖）裡，開著經驗值 1.5 倍券、2 倍券與神聖祈禱的活躍時間；結算時會記進歷史紀錄與排行榜"><dt>經驗值 buff 統計</dt><dd class="buffs" id="buff-times"></dd></div>
       </dl>
       <div class="note" id="st-note"></div>
     </section>
@@ -1326,7 +1328,7 @@
       </div>
       <div class="hist-wrap">
         <table class="hist">
-          <thead><tr><th class="num">名次</th><th>地圖</th><th>職業</th><th>等級區間</th><th class="num">平均 EXP / hr</th><th class="num">累計活躍</th><th class="num" title="累計活躍時間裡開著 1.5 倍經驗券的時間；滑過數字看佔多少">1.5 倍</th><th class="num" title="累計活躍時間裡開著 2 倍經驗券的時間；滑過數字看佔多少">2 倍</th><th class="num">角色數</th><th class="num">紀錄數</th></tr></thead>
+          <thead><tr><th class="num">名次</th><th>地圖</th><th>職業</th><th>等級區間</th><th class="num">平均 EXP / hr</th><th class="num">累計活躍</th><th class="num" title="累計活躍時間裡開著 1.5 倍經驗券的時間；滑過數字看佔多少">1.5 倍</th><th class="num" title="累計活躍時間裡開著 2 倍經驗券的時間；滑過數字看佔多少">2 倍</th><th class="num" title="累計活躍時間裡開著神聖祈禱的時間；滑過數字看佔多少">祈禱</th><th class="num">角色數</th><th class="num">紀錄數</th></tr></thead>
           <tbody id="rank-train-body"></tbody>
         </table>
       </div>
@@ -1535,10 +1537,6 @@
   <label class="field"><span>每幾秒截圖一次</span><input type="number" id="set-interval" min="1" max="10" step="1" required> 秒</label>
   <label class="field"><span>經驗停多久算閒置</span><input type="number" id="set-idle" min="0" max="600" step="1" required> 秒</label>
   <h3>神聖祈禱（掛7）設定</h3>
-  <div class="field" title="每格都要到畫面右上角找祈禱圖示；電腦比較吃力或沒在用祈禱時可以關掉，按鈕也會一起藏起來">
-    <span>辨識神聖祈禱</span><label class="switch"><input type="checkbox" id="set-prayer"><i></i>開啟</label>
-  </div>
-  <div id="set-prayer-opts">
   <label class="field"><span>警示倒數</span><input type="number" id="set-warn" min="1" max="30" step="1" required> 秒</label>
   <div class="field"><span>警示方式</span></div>
   <div class="opt">
@@ -1555,7 +1553,6 @@
     <span class="opt-label">音量</span>
     <input type="range" id="set-volume" min="0" max="100" step="5" aria-label="音量">
     <output id="set-volume-val"></output>
-  </div>
   </div>
   <div id="set-key-box">
   <h3 title="排行榜靠這組代碼認出是同一個人。換電腦、換瀏覽器或開無痕視窗都會拿到新的代碼；在新的地方貼上原本的代碼，兩邊就算同一個人，可以修正同一個角色的名字、設定造型。">裝置代碼</h3>
@@ -1626,6 +1623,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.56.0", "date": "2026-12-02", "notes": ["經驗收益的加倍時間改成一列「經驗值 buff 統計」：1.5 倍券、2 倍券、神聖祈禱三個圖示，後面接著這一段練功開著它的時間。小浮窗不再顯示加倍時間。", "神聖祈禱一定會辨識，設定裡拿掉了「辨識神聖祈禱」開關。", "歷史紀錄多一欄「祈禱」，練功排行榜也多一欄，1.5 倍、2 倍、祈禱各開了多久一起看。這一版以前的紀錄沒有祈禱時間。"]},
   {"v": "0.55.3", "date": "2026-12-02", "notes": ["經驗收益右上角的加倍按鈕前面加上「預覽：」，表示它只是照倍數試算顯示，跟自動偵測的加倍券時間無關。"]},
   {"v": "0.55.2", "date": "2026-12-02", "notes": ["拿掉「目前加倍」，加倍時間（1.5 倍 / 2 倍）搬到「活躍 / 閒置」左邊，經驗收益和小浮窗都少一列。", "練功排行榜的「加倍佔比」改成「1.5 倍」「2 倍」兩欄，直接寫出各開了多久，滑過數字看佔累計活躍多少。"]},
   {"v": "0.55.1", "date": "2026-12-01", "notes": ["女神組隊的封印之室：下一步一律從還可能是答案的站法裡，挑要移動的人最少的，不再為了湊滿 5 次而站一定不對的組合。例如 5-0-0 有 1 個對、4-1-0 全不對時，下一步直接站 3-0-2。平均移動的人和問 NPC 的次數都變少，但運氣最差（0-5-0、0-0-5）時要 6 次。"]},
@@ -1668,7 +1666,6 @@ const DEFAULT_SETTINGS = {
   intervalSec: 1, idleSec: 10,
   warnSec: 10,
   flashOn: true, flashColor: "#fff200", soundOn: true, sound: "three-tone", volume: 80,
-  prayerOn: true,           // 關掉就完全不找祈禱圖示，省效能
   prayerAlertOn: true,      // 祈禱鈕切換；不在設定對話框裡
 };
 const SETTING_LIMITS = { intervalSec: [1, 10], idleSec: [0, 600], warnSec: [1, 30], volume: [0, 100] };
@@ -1757,7 +1754,7 @@ async function boot() {
     mark("辨識程式");
     session.set_boost(boost);
     session.set_timing(prefs.intervalSec, prefs.idleSec);
-    session.set_prayer(prayerOn);
+    session.set_prayer(true);
     session.set_name_fixes(JSON.stringify(loadNameFixes()));
     pushLevelFloors();
     // 地圖清單快照（scripts/export_mapvocab.py 匯出）；載不到就退回原始 OCR 文字。
@@ -2137,7 +2134,7 @@ function trackHistory(out) {
   const seg = pending[key] || (pending[key] = {
     id: `${at}-${seq++}`, character, job, level, mapId, mapName: "",
     startAt: at, endAt: at,
-    cumNet: 0, activeSec: 0, idleSec: 0, boost15Sec: 0, boost2Sec: 0,
+    cumNet: 0, activeSec: 0, idleSec: 0, boost15Sec: 0, boost2Sec: 0, prayerSec: 0,
   });
   noteSegmentSnapshot(seg.id, out, fresh);
   seg.cumNet += d.net; seg.activeSec += d.active; seg.idleSec += d.idle;
@@ -2145,6 +2142,8 @@ function trackHistory(out) {
   const factor = out.coupon?.factor;
   if (factor === 1.5) seg.boost15Sec += d.active;
   else if (factor === 2) seg.boost2Sec += d.active;
+  // 神聖祈禱同樣照活躍時間算：一分鐘以上或倒數中都算開著（被擋住一下，core/prayer.py 會照數，不會斷）
+  if (PRAYER_ON.has(out.prayer?.status)) seg.prayerSec = (seg.prayerSec || 0) + d.active;
   if (out.map_name) seg.mapName = out.map_name;
   if (d.active > 0 || d.idle > 0) seg.endAt = at;
 }
@@ -2204,7 +2203,7 @@ function fmtDate(ms) {
   const d = new Date(ms);
   return `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
-// v0.55.0 以前的紀錄沒有記加倍時間（undefined）：顯示 --，跟「記了、沒用」（0）分開
+// v0.55.0 以前的紀錄沒有記加倍時間、v0.56.0 以前沒有記祈禱時間（undefined）：留白，跟「記了、沒用」（0）分開
 const fmtBoost = (sec) => (sec == null ? "" : sec > 0 ? fmtDuration(Math.round(sec)) : "0");
 const avgRate = (r) => (r.activeSec > 0 ? Math.round(r.cumNet / (r.activeSec / 3600)) : null);
 // sort 回傳排序用的值（數字或字串），text 回傳顯示文字；null 一律排最後。
@@ -2218,6 +2217,7 @@ const HIST_COLS = [
   { label: "活躍", num: true, sort: (r) => r.activeSec, text: (r) => fmtDuration(Math.round(r.activeSec)) },
   { label: "1.5 倍", num: true, sort: (r) => r.boost15Sec ?? null, text: (r) => fmtBoost(r.boost15Sec) },
   { label: "2 倍", num: true, sort: (r) => r.boost2Sec ?? null, text: (r) => fmtBoost(r.boost2Sec) },
+  { label: "祈禱", num: true, sort: (r) => r.prayerSec ?? null, text: (r) => fmtBoost(r.prayerSec) },
   { label: "累計經驗", num: true, sort: (r) => r.cumNet, text: (r) => Math.round(r.cumNet).toLocaleString() },
   { label: "平均 EXP / hr", num: true, sort: avgRate, text: (r) => (avgRate(r) ?? "").toLocaleString() },
 ];
@@ -2390,7 +2390,7 @@ function startSync() {
 const syncPayload = (r) => ({
   uid: r.uid, character: r.character, job: r.job, level: r.level, mapId: r.mapId, mapName: r.mapName,
   startAt: r.startAt, endAt: r.endAt, cumNet: r.cumNet, activeSec: r.activeSec, idleSec: r.idleSec,
-  boost15Sec: r.boost15Sec ?? null, boost2Sec: r.boost2Sec ?? null,
+  boost15Sec: r.boost15Sec ?? null, boost2Sec: r.boost2Sec ?? null, prayerSec: r.prayerSec ?? null,
 });
 
 // keepalive：關分頁時自動結算的那一批，頁面走了請求也照樣送完；回應收不到沒關係，下次開頁重傳，後端認得 uid。
@@ -2584,7 +2584,7 @@ function queueSegmentSnapshot(r, held) {
     state: {
       character: r.character, job: r.job, level: r.level, mapName: r.mapName, mapId: r.mapId,
       startAt: r.startAt, endAt: r.endAt, cumNet: r.cumNet, activeSec: r.activeSec, idleSec: r.idleSec,
-      boost15Sec: r.boost15Sec ?? null, boost2Sec: r.boost2Sec ?? null,
+      boost15Sec: r.boost15Sec ?? null, boost2Sec: r.boost2Sec ?? null, prayerSec: r.prayerSec ?? null,
       first: held.first.state, last: held.last?.state || null,
     },
     crops,
@@ -2793,7 +2793,7 @@ async function sendReport() {
         frameRate: shareSettings.frameRate ?? null, displaySurface: shareSettings.displaySurface ?? null,
       } : null,
       userAgent: navigator.userAgent, devicePixelRatio: window.devicePixelRatio, page: location.hash,
-      prayerOn, records: records.length,
+      records: records.length,
     },
     crops: snap.crops,
     frame: image ?? undefined,
@@ -2945,6 +2945,7 @@ function renamePending(sources, target) {
     keep.cumNet += drop.cumNet; keep.activeSec += drop.activeSec; keep.idleSec += drop.idleSec;
     keep.boost15Sec = (keep.boost15Sec || 0) + (drop.boost15Sec || 0);
     keep.boost2Sec = (keep.boost2Sec || 0) + (drop.boost2Sec || 0);
+    keep.prayerSec = (keep.prayerSec || 0) + (drop.prayerSec || 0);
     keep.startAt = Math.min(keep.startAt, drop.startAt);
     keep.endAt = Math.max(keep.endAt, drop.endAt);
     if (!keep.mapName) keep.mapName = drop.mapName;
@@ -3244,7 +3245,7 @@ function render(out, elapsedMs) {
   drawSpecimen("prayer", rois.prayer, prayerSpecimenText(out.prayer));
   updatePrayer(out.prayer);
   drawSpecimen("coupon", rois.coupon, couponText(out.coupon));
-  renderCoupon();
+  renderBuffs();
 
   if (!out.state_key) {
     setState(out.state, "");
@@ -3283,10 +3284,29 @@ function couponText(c) {
   const r = c.read;
   return r.factor ? `${boostLabel(r.factor)}（圖示 ${r.score}）` : `認不出倍率（圖示 ${r.score}）`;
 }
-function renderCoupon() {
+// 經驗值 buff 統計：這一段開著 1.5 倍券、2 倍券、神聖祈禱的活躍時間，只放圖示和時間（寫法跟活躍 / 閒置一樣）。
+// 小浮窗不顯示（使用者 2026-12-02 的決定）。
+const PRAYER_ON = new Set(["long", "counting"]);
+const BUFF_KINDS = [
+  { key: "boost15Sec", label: "經驗值 1.5 倍券（圖鑑 2450067）",
+    src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAACFElEQVR42sVX3ZmrIBA95rOBaQFLMCVoCdkSSAlJCUkJSwmxBLYEUwK2QAneh4AZUfzJdd15iUxgzpkzA0qCvrXYx5LBA4BW12YX9PKYhdhodW3avexRm9arnfjMi1wAAK6wUeYCBMHGDdAbA0BZqu5Za9kbv7OVuFdPXL+OSPkfU+BwYFMAWssOIGH+1vkB9PwAcFhatxw0COjBOUC060o1AF9F4MnUSUoF40BNkK0vDVh5mom4hzXd2zCZM0cic+BmRAUObLQcnXNYKnvYA98O/JsRijVkVqqO6GICOQinERIe/OwCnhkJbz8jzcf93NI52U8AEJA4s+ZLStWNQ1OMcMzSfs2IKRCSeGWgtYRgDcazbAKC4S/WKFAF4ABQOP9z5ADyBIwjGPqbJQSsBSQByu84ipVk3IroFmYxARQ00YR8orJvJT61Koi5+hyw/0lgbn06O5s+B1cAqqD4J7FSgap5b6ctLCSUDgXoyyCJAPsiIVeo4etuZ2RNxypWEDECn2Xq1/Gz5cfa+W14EoQbbSc5j3UFoWrs9EFUNRYkXqsuGxK5WwzAoyeh8hM3IHK3Qcw1L6OQSGic2N3OxFj6LpCCBouiQQThQi/wOaDFJ+FcICk2bIy1n2QxghcaJ7aE7AG/aEvK0usBkxOyp10H4LJc2gMmH1dl16vZ7VH3rmYdiduj3uVyev06dtjJX1/P/wElKbKspQAZRgAAAABJRU5ErkJggg==" },
+  { key: "boost2Sec", label: "經驗值 2 倍券（圖鑑 2450064）",
+    src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAACNklEQVR42sVX7ZWrIBC9emyAFkgJWgJbgpSQlLCUYErIlgAlhBKkhNACJbg/EBfxI5rk+eYcT0Rk7p2ZyxgyjK3DMZZNbgB09/ZxCPpXdUqx0d3bR3eUyfbRhWxnIXJWUgBAZbdHUhKgjMYG4zEAXCqTPHHoHgxXZSB4hSKe2gOOHiwGuLXlZAwA3eOPVnbSIx/5VjBGlucCQACPAQNoCrybgHbTZ5QEAIOmj7ZpS2QnM5oPdp3xUbyjZttHm50MROVJiD4Lt7aEdb7mTcsWfeSvpp0R4NxHDwBUUojKgEqaiM87EZWGqPR2AowADZknEeaGUkgKy72CLbcDiVCCH+teyEC/piEAg7/SuaEUPfi910EYx2uoLEFl+UQDseMowsYHBGF7MZLpDgCAH+drT5PyWW4W4yzWVC/sH3ggIlZ6Rcj0mY4JaucF+5SAc0BNAWWnWUizMWdLc9pFPgGc2YoG4heVXY94iwk79rm7ETn3HoFn64unL5PXwS9mGn1Nd2ZAWe/oU5YSyifbMLlq4n8vemf0et5f2kOKue7Doq/Ijb0WaVjnIuJ66IhkZRuWBJJ9LuWxL64JlHHrjUgZB+48Q1l/jghXgJr5JhTzQnH9oveJcDX2uev/QEpkkt56CrTkY/O3oKZksmjJCVcEsl5O7xbL9zKuKcEnLd/fSNxsKeaIbSGb4x/alrKMNNB9E2RXtwsgCHSrBrrv+awcejRrZDs6mg0kGtkecjgVvBqws/99PP8FKZfMI+GUVgoAAAAASUVORK5CYII=" },
+  { key: "prayerSec", label: "神聖祈禱", src: ICONS.prayer.match(/src="([^"]+)"/)[1] },
+];
+// 跟 Python 的 format_elapsed 加上 padTime 一樣：01h15m00s、25m00s、05s
+function fmtElapsed(sec) {
+  const t = Math.round(sec), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+  return padTime(h ? `${h}h${m}m${s}s` : m ? `${m}m${s}s` : `${s}s`);
+}
+function renderBuffs() {
+  const box = $("buff-times");
+  if (!box.childElementCount) {
+    box.innerHTML = BUFF_KINDS.map((b) =>
+      `<span title="${b.label}"><img src="${b.src}" alt="${b.label}"><b data-buff="${b.key}">--</b></span>`).join("");
+  }
   const seg = pending[liveKey];
-  $("boost-times").textContent = seg
-    ? `${fmtDuration(Math.round(seg.boost15Sec || 0))} / ${fmtDuration(Math.round(seg.boost2Sec || 0))}` : "-- / --";
+  for (const b of BUFF_KINDS) box.querySelector(`[data-buff="${b.key}"]`).textContent = seg ? fmtElapsed(seg[b.key] || 0) : "--";
 }
 
 function renderMeso(m) {
@@ -3309,7 +3329,7 @@ function renderMeso(m) {
 // 不碰 session、不算任何數字，所以兩邊永遠一致，主頁改了格式浮窗自動跟著變。
 // 優先用 Document Picture-in-Picture（Chrome / Edge 116+）：視窗會一直置頂，疊在遊戲上也看得到；
 // 不支援的瀏覽器退回一般彈出視窗（不會置頂）。
-// 小浮窗一列擠了升級剩餘、加倍時間、活躍 / 閒置三格，每格只有一百像素左右：時間改成短的寫法，
+// 小浮窗的時間用短的寫法（主頁的寫法在小浮窗太擠），
 // 秒數拿掉、前面的零拿掉（00:25:00 → 25m，01h15m00s → 1h15m）。主頁照原本的格式。
 function miniTime(text) {
   return text.split(" / ").map((part) => {
@@ -3327,7 +3347,6 @@ const MINI_TEXT = [
   ["m-crate", "rate-main"], ["m-crate-pct", "rate-pct"], ["m-ceta", "eta"],
   ["m-meso-rate", "meso-rate"], ["m-meso-cur", "meso-current"], ["m-meso-total", "meso-total"],
   ["m-cmeso", "meso-rate"], ["m-cmeso-total", "meso-total"],
-  ["m-boost-times", "boost-times", miniTime],
 ];
 let miniWin = null;
 let miniCompact = false;      // 記住上次的模式，重開浮窗時沿用
@@ -6040,27 +6059,28 @@ const rankJoin = (...parts) => parts.filter(Boolean).join(" · ");
 const rankLv = (level) => (level ? `Lv.${level}` : "");
 const RANK_FACE = { w: 40, h: 40, x: 24, y: 68 };     // 頭像從站姿裡切哪一塊：腳底在 (x, y)，頭大約在往上 29～64 像素的地方
 // 每一塊：top 是頒獎台上名字底下那行，who 是名單裡名字底下的小字，map 是再下一行的地圖（自己一行、可換行，名稱才看得完整），val 與 sub 是名單右邊的數值與小字
-// 這段練功開著加倍券的時間（v0.55.0 起才有記；沒用就不寫）
+// 這段練功開著加倍券、神聖祈禱的時間（加倍券 v0.55.0、祈禱 v0.56.0 起才有記；沒用就不寫）。
+// 一項一行，接在「活躍」底下：擠在同一行會把名單右欄撐寬、把名字擠掉
 function rankBoost(r) {
   const parts = [];
   if (r.boost2Sec > 0) parts.push(`2 倍 ${fmtDuration(r.boost2Sec)}`);
   if (r.boost15Sec > 0) parts.push(`1.5 倍 ${fmtDuration(r.boost15Sec)}`);
-  return parts.join(" · ");
+  if (r.prayerSec > 0) parts.push(`祈禱 ${fmtDuration(r.prayerSec)}`);
+  return parts;
 }
-// 練功榜：合起來的紀錄開著 1.5 倍、2 倍券的時間；舊紀錄沒記的當作沒開，整組都沒記就是 --
+// 練功榜：合起來的紀錄開著 1.5 倍券、2 倍券、神聖祈禱的時間；舊紀錄沒記的當作沒開，整組都沒記就是 --
 function trainBoost(r) {
-  if (r.boost15Sec == null && r.boost2Sec == null) {
-    const old = "這些紀錄都是還沒記錄加倍券的舊版上傳的";
-    return [{ text: "--", title: old }, { text: "--", title: old }];
-  }
   const share = (sec) => `佔累計活躍 ${r.activeSec > 0 ? Math.round(sec * 100 / r.activeSec) : 0}%`;
-  return [r.boost15Sec || 0, r.boost2Sec || 0].map((sec) => ({ text: fmtDuration(sec), title: share(sec) }));
+  const coupons = r.boost15Sec == null && r.boost2Sec == null;
+  return [[r.boost15Sec, coupons], [r.boost2Sec, coupons], [r.prayerSec, r.prayerSec == null]].map(([sec, old]) => (old
+    ? { text: "--", title: "這些紀錄都是還沒記錄這項時間的舊版上傳的" }
+    : { text: fmtDuration(sec || 0), title: share(sec || 0) }));
 }
 const RANK_BOARDS = [
   { id: "exp", top: (r) => rankNum(r.exp), who: (r) => rankJoin(r.job, rankLv(r.level)),
     val: (r) => rankNum(r.exp), sub: (r) => `活躍 ${fmtDuration(r.activeSec)} · ${r.records} 段` },
   { id: "rate", top: (r) => `${rankNum(r.rate)} / hr`, who: (r) => rankJoin(r.job, rankLv(r.level)), map: (r) => r.mapName || "",
-    val: (r) => rankNum(r.rate), sub: (r) => rankJoin(`活躍 ${fmtDuration(r.activeSec)}`, rankBoost(r)) },
+    val: (r) => rankNum(r.rate), sub: (r) => `活躍 ${fmtDuration(r.activeSec)}`, buffs: rankBoost },
   { id: "level", top: (r) => rankLv(r.level), who: (r) => r.job, val: (r) => rankLv(r.level), sub: () => "" },
 ];
 
@@ -6080,7 +6100,7 @@ function renderPeople(data) {
     }).join("");
     box.querySelector(".rank-list").innerHTML = rows.map((r, i) =>
       `<li><span class="no">${i + 1}</span>${rankSlot("rank-face", r)}<span class="who"><b title="${esc(r.character)}">${esc(r.character)}</b><small>${esc(board.who(r))}</small>${board.map ? `<small class="map">${esc(board.map(r))}</small>` : ""}</span>`
-      + `<span class="val">${esc(board.val(r))}<small>${esc(board.sub(r))}</small></span></li>`).join("");
+      + `<span class="val">${esc(board.val(r))}<small>${esc(board.sub(r))}</small>${(board.buffs?.(r) || []).map((t) => `<small>${esc(t)}</small>`).join("")}</span></li>`).join("");
     box.querySelector(".rank-none").hidden = rows.length > 0;
   }
   paintPeople(data?.looks);
@@ -6707,7 +6727,6 @@ function applySettings(next) {
   if (session) session.set_timing(prefs.intervalSec, prefs.idleSec);
   if (timer) { clearInterval(timer); timer = setInterval(tick, prefs.intervalSec * 1000); }
   log(`設定：每 ${prefs.intervalSec} 秒截圖一次，經驗停 ${prefs.idleSec} 秒算閒置${prefs.idleSec ? "" : "（不判定）"}。`);
-  if (prefs.prayerOn !== prayerOn) setPrayer(prefs.prayerOn);
   renderPrayer();
 }
 
@@ -6720,14 +6739,12 @@ function fillSettings(values) {
   $("set-sound").checked = values.soundOn;
   $("set-sound-pick").value = values.sound;
   $("set-volume").value = values.volume;
-  $("set-prayer").checked = values.prayerOn;
   syncSettingsForm();
 }
 
 // 對話框內的連動：關掉的警示方式把選單反灰。
 function syncSettingsForm() {
   $("set-color-chip").style.background = $("set-color").value;
-  $("set-prayer-opts").hidden = !$("set-prayer").checked;     // 關掉辨識就把其他祈禱設定藏起來
   $("set-color").disabled = !$("set-flash").checked;
   $("set-sound-pick").disabled = $("set-preview").disabled = $("set-volume").disabled = !$("set-sound").checked;
   $("set-volume-val").textContent = `${$("set-volume").value}%`;
@@ -6739,7 +6756,7 @@ for (const [color, name] of FLASH_COLORS) {
   $("set-color").add(opt);
 }
 for (const [id, name] of SOUNDS) $("set-sound-pick").add(new Option(name, id));
-for (const id of ["set-warn", "set-color", "set-flash", "set-sound", "set-volume", "set-prayer"]) {
+for (const id of ["set-warn", "set-color", "set-flash", "set-sound", "set-volume"]) {
   $(id).addEventListener("input", syncSettingsForm);
   $(id).addEventListener("change", syncSettingsForm);
 }
@@ -6816,7 +6833,6 @@ $("set-save").addEventListener("click", () => {
     soundOn: $("set-sound").checked,
     sound: $("set-sound-pick").value,
     volume: $("set-volume").value,
-    prayerOn: $("set-prayer").checked,
     prayerAlertOn: prefs.prayerAlertOn,
   }));
   $("settings-dlg").close();
@@ -6827,7 +6843,7 @@ setBtn("report", "flag", "回報問題");
 // ---------------------------------------------------------------- 神聖祈禱倒數
 // 預設開著：Python 每格到畫面右上角找神聖祈禱的 buff 圖示、讀左下角的數字（vision/prayer.py），再把每格讀到的換算成結束時刻（core/prayer.py）。
 // 沒用祈禱的人只會看到「—」。按鈕只用來開關提醒（閃爍與音效），倒數本身照跑。
-// 設定裡可以整個關掉（效能吃緊時），關掉後 Python 不找圖示，按鈕也藏起來。
+// 一定會辨識，不能關：祈禱開著的時間也要記進歷史紀錄與排行榜（v0.56.0 起）。
 // 一分鐘以上圖示上是白色的分鐘數、不知道確切秒數，只顯示「1m+」；剩不到一分鐘會變成黃色的秒數，
 // 每讀到一次就校正一次，兩張截圖之間由這裡自己往下數。寵物重放後秒數又回到白色，自然就接上下一輪，
 // 不用知道祈禱等級。圖示不見了、而且時間已經到了，就是 buff 真的沒了（寵物沒重放）。
@@ -6938,7 +6954,7 @@ $("prayer").addEventListener("click", () => {
 });
 setBtn("prayer", "prayer", "");
 $("prayer").insertAdjacentHTML("beforeend", ICONS.bellOff);
-setPrayer(prefs.prayerOn);
+setPrayer(true);
 window.addEventListener("pagehide", () => { if (miniWin && !miniWin.closed) miniWin.close(); });
 syncMiniButton();
 

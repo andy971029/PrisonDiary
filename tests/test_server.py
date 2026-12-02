@@ -155,6 +155,29 @@ class StoreTest(unittest.TestCase):
         store.add([record(1, boost2Sec=60)], "::1", NOW)
         self.assertEqual(store._db.execute("SELECT boost15_sec, boost2_sec FROM records").fetchall(), [(None, 60.0)])
 
+    def test_prayer_seconds_are_kept_and_added_to_an_old_database(self):
+        import sqlite3
+        import tempfile
+
+        self.store.add([record(1, prayerSec=1800.6), record(2), record(3, prayerSec=9999)], "::1", NOW)
+        rows = self.store._db.execute("SELECT uid, prayer_sec FROM records ORDER BY uid").fetchall()
+        # 舊版網頁沒傳是 NULL（不知道）；超過活躍時間的截到活躍時間
+        self.assertEqual(rows, [(uid(1), 1800.6), (uid(2), None), (uid(3), 3600.0)])
+        _, rejected, _ = self.store.add([record(4, prayerSec=-5)], "::1", NOW)
+        self.assertEqual(len(rejected), 1)
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "r.db"
+        db = sqlite3.connect(path)
+        db.executescript(app.SCHEMA)
+        db.execute("ALTER TABLE records DROP COLUMN prayer_sec")     # 模擬 v0.56.0 以前的資料檔
+        db.close()
+        store = make_store(path)
+        self.addCleanup(store.close)
+        store.add([record(1, prayerSec=60)], "::1", NOW)
+        self.assertEqual(store._db.execute("SELECT prayer_sec FROM records").fetchall(), [(60.0,)])
+
     def test_full_store_refuses(self):
         import tempfile
 
@@ -280,6 +303,14 @@ class BoardsTest(unittest.TestCase):
         board = self.store.boards(now_ms=NOW)["rate"]
         self.assertEqual((board[0]["character"], board[0]["boost15Sec"], board[0]["boost2Sec"]), ("阿強", 0, 3000))
         self.assertIsNone(board[-1]["boost2Sec"])       # 沒記加倍時間的舊紀錄
+
+    def test_boards_carry_the_prayer_time(self):
+        self.store.add([record(9, character="阿強", cumNet=2_000_000, prayerSec=2400)], "::1", NOW)
+        board = self.store.boards(now_ms=NOW)["rate"]
+        self.assertEqual((board[0]["character"], board[0]["prayerSec"]), ("阿強", 2400))
+        self.assertIsNone(board[-1]["prayerSec"])
+        rows = self.store.training(now_ms=NOW)["rows"]
+        self.assertIn(2400, [r["prayerSec"] for r in rows])
 
     def test_level_board(self):
         board = self.store.boards(now_ms=NOW)["level"]
