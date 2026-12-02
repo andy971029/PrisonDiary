@@ -536,19 +536,69 @@
   .rank-list .who small.map { white-space: normal; overflow-wrap: anywhere; }
   .rank-list .who b { font-size: 14px; }
   .rank-list .val { text-align: right; font: 500 15px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  /* 名模伸展台：設了造型的角色一人一格，站姿放大兩倍，下面是名字與職業等級 */
-  .runway { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 22px 14px;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-  .runway li { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; padding: 12px 8px 10px;
-    background: var(--ground); border: 1px solid var(--line); border-radius: 6px; }
-  .runway-doll { width: min(208px, 100%); aspect-ratio: 104 / 112; display: grid; place-items: center; color: var(--line); overflow: hidden; }
-  .runway-doll svg { width: 36%; height: auto; }
-  .runway-doll img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
-  .runway b, .runway small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .runway b { margin-top: 8px; font-size: 15px; }
-  .runway small { font: 400 12px var(--body); color: var(--muted); }
-  .runway small:empty { display: none; }
-  .runway:empty { display: none; }
+  /* 名模伸展台：整塊是暗色的劇場（深淺色主題都一樣，聚光燈才看得出來）。每個角色站在自己的圓柱舞台上，畫布照他所有動作、
+     所有特效的最大範圍開，角色在正中間；名牌在舞台下面。指定順序的那幾位在上面的主舞台：金邊大理石舞台加聚光燈 */
+  .runway-hall { --hall-ink: #eef1f7; --hall-dim: #9aa4b8; --gold: #e3b54a; --gold-hi: #fff0b8;
+    position: relative; margin-top: 16px; padding: 8px 32px 28px; border-radius: 10px; overflow: hidden; color: var(--hall-ink);
+    background: radial-gradient(120% 70% at 50% 0%, #2a2f4a 0%, #161a2b 45%, #0b0d16 100%);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / .06), inset 0 -60px 80px -40px rgb(0 0 0 / .6); }
+  .runway-hall[hidden] { display: none; }
+  /* 牆上的布幕紋路，淡淡的 */
+  .runway-hall::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .35;
+    background: repeating-linear-gradient(90deg, rgb(255 255 255 / .025) 0 2px, transparent 2px 46px); }
+  .runway-band { position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center;
+    align-items: flex-end; gap: 18px 22px; }
+  .runway-band:empty { display: none; }
+  .runway-band + .runway-band { margin-top: 26px; padding-top: 22px; border-top: 1px solid rgb(255 255 255 / .07); }
+  .runway-band li { position: relative; display: flex; flex-direction: column; align-items: center; width: 170px; padding-top: 18px; }
+  /* 角色：這一格的高度是腳底以上的範圍，腳底對在底邊，舞台的頂面接在下面。
+     畫布照最大範圍開，比舞台寬的部分（揮武器、翅膀）透明地伸到兩旁，不切掉，也不把每一格撐寬 */
+  .runway-actor { position: relative; z-index: 2; width: 100%; display: flex; justify-content: center; align-items: flex-end; min-height: 120px; }
+  .runway-actor svg { width: 46px; height: auto; margin-bottom: 4px; color: rgb(255 255 255 / .16); }
+  .runway-actor canvas { position: absolute; left: 50%; transform: translateX(-50%); image-rendering: pixelated; pointer-events: none; }
+  /* 舞台：上面一個橢圓頂面，下面是圓柱的側面 */
+  .runway-floor { position: relative; z-index: 1; width: 132px; height: 50px; margin-top: -13px; }
+  .runway-floor::before, .runway-floor::after { content: ""; position: absolute; left: 0; right: 0; border-radius: 50%; }
+  .runway-floor::after { top: 0; height: 26px; z-index: 1;
+    background: radial-gradient(70% 70% at 50% 35%, #4b536d, #2a3047 70%, #20253a);
+    box-shadow: 0 0 0 1px rgb(150 200 255 / .28), 0 0 14px rgb(120 180 255 / .16) inset; }
+  .runway-floor::before { top: 13px; height: 37px; border-radius: 0 0 50% 50% / 0 0 13px 13px;
+    background: linear-gradient(90deg, #12151f, #2b3145 30%, #343b52 50%, #22283a 72%, #0f121b);
+    box-shadow: 0 10px 18px rgb(0 0 0 / .55); }
+  /* 名牌疊在最上面：武器揮到腳下時不會蓋住名字 */
+  .runway-plate { position: relative; z-index: 3; margin-top: 10px; max-width: 180px; text-align: center; text-shadow: 0 1px 3px #000, 0 0 8px rgb(0 0 0 / .8); }
+  .runway-plate b, .runway-plate small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .runway-plate b { font-size: 15px; letter-spacing: .04em; }
+  .runway-plate small { font: 400 12px var(--body); color: var(--hall-dim); }
+  .runway-plate small:empty { display: none; }
+  /* 主舞台的角色 */
+  .runway-stars { gap: 18px 12px; }
+  .runway-stars li { padding-top: 64px; width: 184px; }
+  .runway-stars .runway-floor { width: 156px; height: 58px; margin-top: -15px; }
+  .runway-stars .runway-floor::after { height: 30px;
+    background: radial-gradient(60% 60% at 50% 45%, #fff7dc 0%, #e9dcc0 38%, #b8a684 75%, #8e7c5a 100%);
+    box-shadow: 0 0 0 2px var(--gold), 0 0 0 3px #6d5212, 0 0 22px 4px rgb(255 214 120 / .45); }
+  .runway-stars .runway-floor::before { top: 15px; height: 43px; border-radius: 0 0 50% 50% / 0 0 15px 15px;
+    background:
+      linear-gradient(180deg, transparent 0 9px, var(--gold) 9px 11px, transparent 11px calc(100% - 9px), var(--gold) calc(100% - 9px) calc(100% - 7px), transparent calc(100% - 7px)),
+      linear-gradient(90deg, #120d06, #4a3b22 22%, #7a6338 45%, #a88a4e 52%, #5b4826 70%, #140f07);
+    box-shadow: 0 12px 24px rgb(0 0 0 / .6), 0 0 30px rgb(255 200 90 / .18); }
+  .runway-stars .runway-plate b { color: var(--gold-hi); text-shadow: 0 0 10px rgb(255 210 110 / .45); }
+  /* 聚光燈：上面一顆燈，往下打一道光，落在舞台上變成一圈光；光束慢慢晃 */
+  .runway-beam { position: absolute; z-index: 0; top: 0; left: 50%; width: 220px; margin-left: -110px; height: calc(100% - 46px);
+    pointer-events: none; transform-origin: 50% 0; animation: runway-sway 7s ease-in-out infinite alternate; }
+  .runway-beam::before { content: ""; position: absolute; inset: 6px 0 0; clip-path: polygon(43% 0, 57% 0, 100% 100%, 0 100%);
+    background: linear-gradient(180deg, rgb(255 240 200 / .5), rgb(255 236 190 / .16) 60%, rgb(255 236 190 / .05));
+    filter: blur(5px); mix-blend-mode: screen; }
+  .runway-beam::after { content: ""; position: absolute; top: -6px; left: 50%; width: 30px; height: 16px; margin-left: -15px; border-radius: 50%;
+    background: radial-gradient(circle, #fffbe8 0 30%, rgb(255 230 160 / .7) 45%, transparent 72%); box-shadow: 0 0 24px 8px rgb(255 225 150 / .35); }
+  .runway-stars li::after { content: ""; position: absolute; z-index: 1; bottom: 50px; left: 50%; width: 210px; height: 50px; margin-left: -105px;
+    border-radius: 50%; pointer-events: none; mix-blend-mode: screen;
+    background: radial-gradient(closest-side, rgb(255 240 200 / .42), rgb(255 230 170 / .12) 60%, transparent); }
+  .runway-stars li:nth-child(2n) .runway-beam { animation-delay: -3.5s; }
+  .runway-stars li:nth-child(3n) .runway-beam { animation-duration: 9s; }
+  @keyframes runway-sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+  @media (prefers-reduced-motion: reduce) { .runway-beam { animation: none; } }
   #rank-runway { overflow-y: auto; margin-right: -12px; padding-right: 12px; }
   .rank-days[hidden] { visibility: hidden; }      /* 練功排行榜、伸展台不分期間：藏起來但留著位置，右邊的按鈕才不會跳 */
   #rank-train table.hist td b { font: 500 15px var(--mono); }
@@ -1135,7 +1185,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.57.3</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.58.0</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1351,7 +1401,10 @@
       <p class="note" id="rank-train-none">還沒有符合的紀錄。</p>
     </section>
     <section id="rank-runway" class="sub-panel" role="tabpanel" aria-label="名模伸展台" hidden>
-      <ol class="runway" id="runway-list" aria-label="設了造型的角色"></ol>
+      <div class="runway-hall" id="runway-hall" hidden>
+        <ol class="runway-band runway-stars" id="runway-stars" aria-label="主舞台"></ol>
+        <ol class="runway-band" id="runway-crowd" aria-label="其他設了造型的角色"></ol>
+      </div>
       <p class="note" id="runway-none">還沒有人設定造型。到紙娃娃換好衣服，按「排行榜造型」就能登上伸展台。</p>
     </section>
     <div class="rank-mask" id="rank-mask" role="status" hidden><div><i aria-hidden="true"></i>載入中…</div></div>
@@ -1643,6 +1696,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.58.0", "date": "2026-12-03", "notes": ["名模伸展台改成會動的劇場：每個角色站在自己的舞台上，跟紙娃娃一樣自動輪播站立、走路、跳躍、坐下、攻擊等所有動作，翅膀之類的特效完整播放、不會被切掉。", "指定的幾位站在最上面的主舞台：金邊大理石舞台，加上會輕輕擺動的聚光燈。"]},
   {"v": "0.57.3", "date": "2026-12-02", "notes": ["修正角色名字時，如果正確的名字已經有排行榜造型，讀錯的名字上的造型會一起刪掉，不再留下沒有紀錄的空殼。"]},
   {"v": "0.57.2", "date": "2026-12-02", "notes": ["名模伸展台不再列出沒有排行榜紀錄的名字（例如角色名字讀錯時替錯的名字設的造型）。"]},
   {"v": "0.57.1", "date": "2026-12-02", "notes": ["練功排行榜拿掉周榜、月榜、總榜的切換，一律顯示全部紀錄累計的結果；周榜、月榜只留在個人排行榜。"]},
@@ -6191,19 +6245,149 @@ function paintPeople(looks, scope = "#rank-people") {
   for (const slot of document.querySelectorAll(`${scope} [data-character]`)) if (looks?.[slot.dataset.character]) rankSeen.observe(slot);
 }
 
-// 名模伸展台：這幾位照這個順序排在最前面（還沒有這個角色、或還沒設造型的就跳過，等有了自動排進來），
-// 其他設了造型的接在後面，照後端給的順序（角色名字）
+// 名模伸展台：這幾位照這個順序站在上面的主舞台（還沒有這個角色、或還沒設造型的就跳過，等有了自動排進來），
+// 其他設了造型的站在下面，照後端給的順序（角色名字）
 const RUNWAY_FIRST = ["尼可拉絲麻吉", "卍米糕玄師卍", "天竺鼠車車", "卍弘法艾德卍", "高希音那", "海洋離子水"];
 function renderRunway(data) {
   const list = data?.characters || [];
   const first = RUNWAY_FIRST.map((name) => list.find((c) => c.character === name)).filter(Boolean);
   const rest = list.filter((c) => !RUNWAY_FIRST.includes(c.character));
-  const rows = [...first, ...rest];
-  $("runway-list").innerHTML = rows.map((c) =>
-    `<li>${rankSlot("runway-doll", c)}<b title="${esc(c.character)}">${esc(c.character)}</b><small>${esc(rankJoin(rankLv(c.level), c.job))}</small></li>`).join("");
-  $("runway-none").hidden = rows.length > 0;
-  paintPeople(Object.fromEntries(rows.map((c) => [c.character, c.look])), "#rank-runway");
+  const card = (c, star) => `<li${star ? ' class="star"' : ""}>${star ? '<span class="runway-beam" aria-hidden="true"></span>' : ""}`
+    + `<div class="runway-actor" data-character="${esc(c.character)}">${RANK_DOLL}</div><div class="runway-floor" aria-hidden="true"></div>`
+    + `<div class="runway-plate"><b title="${esc(c.character)}">${esc(c.character)}</b><small>${esc(rankJoin(rankLv(c.level), c.job))}</small></div></li>`;
+  $("runway-stars").innerHTML = first.map((c) => card(c, true)).join("");
+  $("runway-crowd").innerHTML = rest.map((c) => card(c, false)).join("");
+  $("runway-hall").hidden = !list.length;
+  $("runway-none").hidden = list.length > 0;
+  runwayStart(Object.fromEntries(list.map((c) => [c.character, c.look])));
 }
+
+// ---------------------------------------------------------------- 名模伸展台的動態角色
+// 每個角色跟紙娃娃一樣會動：基本動作輪一圈，接著是他拿的武器類型會用的攻擊，每個動作至少播 RUNWAY_HOLD 毫秒（播完整圈才換）。
+// 翅膀之類的道具特效照它自己的每格毫秒播，跟身體分開跑。
+// 畫布大小是這個角色所有動作、所有格、特效每一格疊起來的最大範圍，左右對稱（角色站正中間），所以不會有東西被切掉。
+// 畫圖借用紙娃娃那套函式（dollBorrow 把造型暫時換過去），所有角色共用一個 requestAnimationFrame；捲出畫面的角色不畫。
+const RUNWAY_HOLD = 2400;
+const runway = { actors: [], raf: 0, seen: null, token: 0, cache: new Map() };
+const runwayScale = () => (innerWidth < 640 ? 1 : 2);
+// 一套造型要的檔案、要輪播的動作、畫布範圍；同一套造型只算一次
+function runwayActor(raw) {
+  const id = JSON.stringify(raw);
+  if (!runway.cache.has(id)) {
+    const job = (async () => {
+      await dollIndex();
+      const { look, needs } = dollBorrow(raw, null, () => ({ look: dollLook(), needs: dollNeeds() }));
+      const ready = dollReady(needs, await Promise.allSettled(needs.ids.map(dollLoad)));
+      const body = ready.find((x) => x.id === needs.ids[0])?.file;
+      if (!body) throw new Error("讀不到角色的身體");
+      return dollBorrow(look, ready, () => {
+        const keys = [...DOLL_BASIC.map(([key]) => key), ...dollTypeAttacks()];
+        let half = 1, top = 0, bottom = 0;
+        const acts = [];
+        for (const key of new Set(keys)) {
+          const action = dollBasic(key);
+          const delays = (body.d?.[action] || []).map((d) => Math.max(60, Math.abs(d)));
+          if (!delays.length || acts.some((a) => a.action === action)) continue;
+          // 特效每一格開始的時間：每件特效的每一格都會在其中一個時間點出現，範圍才量得完整
+          const times = new Set([0]);
+          for (const { file } of ready) {
+            const rows = dollEffect(file, action);
+            let t = 0;
+            for (const [, ms] of rows || []) { times.add(t); t += ms; }
+          }
+          for (let i = 0; i < delays.length; i++) for (const t of times) {
+            for (const { part: [, , w, h, ox, oy], dx, dy } of dollCompose(action, i, t)) {
+              const x = dx - ox, y = dy - oy;
+              half = Math.max(half, -x, x + w); top = Math.min(top, y); bottom = Math.max(bottom, y + h);
+            }
+          }
+          const cycle = delays.reduce((a, b) => a + b, 0);
+          acts.push({ action, delays, loops: Math.max(1, Math.ceil(RUNWAY_HOLD / cycle)) });
+        }
+        return { look, ready, acts, box: { w: half * 2, h: bottom - top, x: half, y: -top, below: bottom } };
+      });
+    })();
+    job.catch(() => runway.cache.delete(id));
+    runway.cache.set(id, job);
+  }
+  return runway.cache.get(id);
+}
+function runwayStart(looks) {
+  const token = ++runway.token;
+  runway.seen?.disconnect();
+  runway.actors = [];
+  runway.seen = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const actor = runway.actors.find((a) => a.slot === entry.target);
+      if (actor) { actor.visible = entry.isIntersecting; actor.frameEnd = 0; }
+    }
+    runwayKick();
+  }, { rootMargin: "120px" });
+  const slots = [...document.querySelectorAll("#runway-hall .runway-actor")];
+  slots.forEach((slot, n) => {
+    const look = looks[slot.dataset.character];
+    if (!look) return;
+    runwayActor(look).then((data) => {
+      if (token !== runway.token || !slot.isConnected || !data.acts.length) return;
+      const scale = runwayScale(), canvas = document.createElement("canvas");
+      canvas.width = data.box.w; canvas.height = data.box.h;
+      canvas.style.width = `${data.box.w * scale}px`;
+      canvas.style.bottom = `${-data.box.below * scale}px`;     // 腳底對齊這一格的底邊，腳下的特效蓋到舞台上
+      slot.style.height = `${data.box.y * scale}px`;
+      // 下面那區範圍特別寬的角色，舞台之間多留一點（一格最多放寬到畫布的 45%，動作大的時候還是會伸到旁邊，台上才熱鬧）；
+      // 主舞台固定寬度，指定的那幾位排在同一列
+      const cell = slot.closest("li");
+      if (!cell.classList.contains("star")) cell.style.width = `${Math.max(cell.offsetWidth, Math.ceil(data.box.w * scale * 0.45))}px`;
+      slot.replaceChildren(canvas);
+      // 每個人從不同的動作開始，台上才不會整齊劃一
+      const actor = { ...data, slot, ctx: canvas.getContext("2d"), act: (n * 3) % data.acts.length, frame: 0, loop: 0,
+        frameEnd: 0, effNext: 0, effBase: performance.now() - n * 377, visible: false };
+      actor.ctx.imageSmoothingEnabled = false;
+      runway.actors.push(actor);
+      runway.seen.observe(slot);
+    }).catch(() => { /* 紙娃娃資料讀不到：維持剪影 */ });
+  });
+}
+function runwayKick() {
+  if (!runway.raf) runway.raf = requestAnimationFrame(runwayTick);
+}
+function runwayDraw(a, now) {
+  const { action } = a.acts[a.act], t = now - a.effBase;
+  const parts = dollBorrow(a.look, a.ready, () => dollCompose(action, a.frame, t));
+  const { ctx, box } = a;
+  ctx.clearRect(0, 0, box.w, box.h);
+  for (const { file, part: [x, y, w, h, ox, oy], dx, dy, alpha } of parts) {
+    ctx.globalAlpha = alpha ?? 1;
+    ctx.drawImage(file.image, x, y, w, h, box.x + dx - ox, box.y + dy - oy, w, h);
+  }
+  ctx.globalAlpha = 1;
+  // 下一次特效換格的時間；沒有會動的特效就等身體換格
+  const waits = a.ready.map((x) => dollEffect(x.file, action)).filter((rows) => rows && rows.length > 1).map((rows) => dollEffectFrame(rows, t).left);
+  a.effNext = waits.length ? now + Math.max(30, Math.min(...waits)) : Infinity;
+}
+function runwayTick(now) {
+  runway.raf = 0;
+  if (document.hidden || $("tab-rank").hidden || $("rank-runway").hidden) return;
+  let any = false;
+  for (const a of runway.actors) {
+    if (!a.visible || !a.slot.isConnected) continue;
+    any = true;
+    let dirty = false;
+    if (!a.frameEnd || now - a.frameEnd > 1000) { a.frameEnd = now + a.acts[a.act].delays[a.frame]; dirty = true; }    // 剛看到、或分頁回來
+    while (now >= a.frameEnd) {
+      const act = a.acts[a.act];
+      if (++a.frame >= act.delays.length) {
+        a.frame = 0;
+        if (++a.loop >= act.loops) { a.loop = 0; a.act = (a.act + 1) % a.acts.length; }
+      }
+      a.frameEnd += a.acts[a.act].delays[a.frame];
+      dirty = true;
+    }
+    if (dirty || now >= a.effNext) runwayDraw(a, now);
+  }
+  if (any) runway.raf = requestAnimationFrame(runwayTick);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) runwayKick(); });
 
 // 這個瀏覽器名下的角色：後端說了算（傳過紀錄的那些），跟能設排行榜造型的是同一批。問不到就當作沒有。
 // 紀錄是傳上去才歸這個瀏覽器的，所以先等開頁那一輪上傳跑完再問（setTimeout 0：等這一輪程式跑完，上傳才開始了）
