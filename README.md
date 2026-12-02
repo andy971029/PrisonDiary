@@ -175,7 +175,7 @@ SQLite   ~/prisondiary-api/data/records.db
 | 方法與路徑 | 內容 | 回應 |
 | --- | --- | --- |
 | `POST /api/records` | `{"key", "records": [...]}`，1 到 100 筆；`key` 是瀏覽器的金鑰，可以不帶（舊版網頁） | `200`，`{"accepted": [uid], "rejected": [{"uid", "reason"}], "uncounted": [{"uid", "reason"}]}`；已經有的 uid 也算 accepted；`uncounted` 是收下了但不算排行榜的（也在 `accepted` 裡），`reason` 是原因 |
-| `POST /api/records/rename` | `{"key", "from": [舊名字…], "to"}`；`from` 1 到 20 個 | `200`，`{"renamed": 筆數}`：只改這把金鑰名下、角色叫 `from` 其中之一的紀錄，舊名字的造型是這把金鑰設的、新名字還沒有造型就一起搬 |
+| `POST /api/records/rename` | `{"key", "from": [舊名字…], "to"}`；`from` 1 到 20 個 | `200`，`{"renamed": 筆數}`：只改這把金鑰名下、角色叫 `from` 其中之一的紀錄，舊名字的造型是這把金鑰設的、新名字還沒有造型就一起搬；搬不過去的（新名字已經有造型）而且舊名字已經沒有任何紀錄的就刪掉 |
 | `POST /api/looks` | `{"key", "character", "look"}`；`look` 給 `null` 是拿掉 | `200`，`{"ok": true}`；這把金鑰沒傳過那個角色的紀錄回 `403` |
 | `POST /api/looks/mine` | `{"key"}` | `{"characters": [{"character", "look"}]}`：這把金鑰名下的角色與各自目前的造型（沒設是 `null`） |
 | `GET /api/runway` | 無 | `{"characters": [{"character", "job", "level", "look"}]}`：設了造型、而且有算數紀錄的角色，照名字排；職業是最近一筆算數紀錄的、等級是最高的；沒有算數紀錄的（名字讀錯時設的造型）不列 |

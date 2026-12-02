@@ -37,7 +37,7 @@ uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登
                                rejected 是格式不對、沒存的；uncounted 是存了但不算排行榜的（也在 accepted 裡）
     POST   /api/records        同上，多帶 "key"（瀏覽器的金鑰）就把這批紀錄記在它名下；已經有、還沒主的紀錄也歸它
     POST   /api/records/rename {"key", "from": [名字], "to": 名字}，把這把金鑰名下、角色叫 from 的紀錄改名成 to
-                               （辨識讀錯名字時，使用者在網頁上修正），回 {"renamed": 筆數}；造型跟著搬。
+                               （辨識讀錯名字時，使用者在網頁上修正），回 {"renamed": 筆數}；造型跟著搬，搬不過去又沒有紀錄的舊造型刪掉。
                                to 已經有別的金鑰（或沒記主）的紀錄就回 409，免得改成別人的名字去改人家的造型、灌人家的排行榜
     POST   /api/key/merge      {"key": 舊金鑰, "into": 新金鑰}，把舊金鑰名下的紀錄與造型搬到新金鑰名下，回 {"moved": 筆數}
                                （使用者把別台電腦、別的瀏覽器的裝置代碼貼過來時，網頁先叫這個再換掉自己的金鑰）
@@ -791,7 +791,10 @@ class Store:
         """這把金鑰名下、角色叫 sources 其中之一的紀錄改名成 target，回改了幾筆。
 
         辨識把名字讀錯時（罕用字、多讀一個標點），使用者在網頁上修正，傳過的紀錄跟著改；
-        只動自己名下的，別人傳的同名紀錄不碰。舊名字的造型是這把金鑰設的、新名字還沒有造型，就一起搬過去。
+        只動自己名下的，別人傳的同名紀錄不碰。舊名字的造型是這把金鑰設的、新名字還沒有造型，就一起搬過去；
+        新名字已經有造型（或舊名字不只一個有造型）時，搬不過去的舊造型刪掉，免得留在一個沒有紀錄的名字上
+        （實例：o婗婗o 讀成 o盡刀o 時替 o盡刀o 設了造型，紀錄改回來後那套造型就成了空殼）。
+        舊名字還有別人傳的紀錄時，那個角色還在，造型留著。
         新名字已經有別的金鑰（或還沒記主）的紀錄就丟 Taken、什麼都不改：不然改成別人的名字，
         就能拿到那個角色的造型權限，經驗也會算進人家的排行榜。
         """
@@ -809,6 +812,10 @@ class Store:
                     f"UPDATE OR IGNORE looks SET character = ? WHERE owner = ? AND character IN ({marks})"
                     " AND NOT EXISTS (SELECT 1 FROM looks WHERE character = ?)",
                     (target, owner, *sources, target))
+                self._db.execute(
+                    f"DELETE FROM looks WHERE owner = ? AND character IN ({marks})"
+                    " AND NOT EXISTS (SELECT 1 FROM records r WHERE r.character = looks.character)",
+                    (owner, *sources))
                 self._boards.clear()
             self._db.commit()
         return n

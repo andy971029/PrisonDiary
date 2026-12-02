@@ -533,10 +533,30 @@ class LooksTest(unittest.TestCase):
                         record(3, character="不算", job="沒這職業")], "::1", NOW, owner=self.a)
         for name in ("正名", "讀錯", "不算"):
             self.store.set_look(self.a, name, LOOK, "::1", NOW)
-        self.store.rename(self.a, ["讀錯"], "正名")
-        self.assertEqual(self.store._db.execute("SELECT COUNT(*) FROM looks WHERE character = '讀錯'").fetchone()[0], 1)
+        # 改名現在會把空殼刪掉（見 test_rename_drops_looks_it_cannot_move），這裡直接模擬 v0.57.2 以前留下的
+        self.store._db.execute("UPDATE records SET character = '正名' WHERE character = '讀錯'")
         # 只有不算排行榜的紀錄的（不算）也不列
         self.assertEqual([c["character"] for c in self.store.runway()["characters"]], ["正名"])
+
+    def test_rename_drops_looks_it_cannot_move(self):
+        self.store.add([record(1, character="正名"), record(2, character="讀錯一"), record(3, character="讀錯二"),
+                        record(4, character="別人也有")], "::1", NOW, owner=self.a)
+        self.store.add([record(5, character="別人也有")], "::1", NOW, owner=self.b)
+        for name in ("正名", "讀錯一", "讀錯二", "別人也有"):
+            self.store.set_look(self.a, name, {**LOOK, "skin": len(name)}, "::1", NOW)
+        self.assertEqual(self.store.rename(self.a, ["讀錯一", "讀錯二", "別人也有"], "正名"), 3)
+        looks = dict(self.store._db.execute("SELECT character, look FROM looks").fetchall())
+        # 新名字原本的造型不動；搬不過去的舊造型刪掉；舊名字還有別人的紀錄（角色還在）就留著
+        self.assertEqual(set(looks), {"正名", "別人也有"})
+        self.assertEqual(json.loads(looks["正名"])["skin"], 2)
+
+    def test_rename_moves_the_look_when_the_new_name_has_none(self):
+        self.store.add([record(1, character="讀錯一"), record(2, character="讀錯二")], "::1", NOW, owner=self.a)
+        for name in ("讀錯一", "讀錯二"):
+            self.store.set_look(self.a, name, LOOK, "::1", NOW)
+        self.store.rename(self.a, ["讀錯一", "讀錯二"], "正名")
+        # 兩個舊名字都有造型：搬一個過去，另一個刪掉
+        self.assertEqual([c for (c,) in self.store._db.execute("SELECT character FROM looks")], ["正名"])
 
     def test_database_from_before_gets_the_new_column(self):
         import sqlite3
