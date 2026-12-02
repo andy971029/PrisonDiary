@@ -512,6 +512,21 @@ class LooksTest(unittest.TestCase):
         self.assertNotIn(self.a, text)
         self.assertNotIn(key(1), text)
 
+    def test_runway_lists_every_character_with_a_look(self):
+        self.store.add([record(1, character="乙", job="法師", level=30, endAt=NOW - HOUR, startAt=NOW - 2 * HOUR),
+                        record(2, character="乙", job="祭司", level=35),
+                        record(3, character="甲", level=80),
+                        record(4, character="丙", level=50)], "::1", NOW, owner=self.a)
+        self.assertEqual(self.store.runway(), {"characters": []})
+        for name in ("乙", "甲"):
+            self.store.set_look(self.a, name, LOOK, "::1", NOW)
+        # 沒設造型的（丙）不列；職業是最近一筆的、等級是最高的；設完造型快取跟著更新
+        self.assertEqual(self.store.runway()["characters"], sorted([
+            {"character": "乙", "job": "祭司", "level": 35, "look": LOOK},
+            {"character": "甲", "job": "龍騎士", "level": 80, "look": LOOK},
+        ], key=lambda c: c["character"]))
+        self.assertNotIn(self.a, json.dumps(self.store.runway()))
+
     def test_database_from_before_gets_the_new_column(self):
         import sqlite3
         import tempfile

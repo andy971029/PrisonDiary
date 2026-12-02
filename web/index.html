@@ -536,6 +536,21 @@
   .rank-list .who small.map { white-space: normal; overflow-wrap: anywhere; }
   .rank-list .who b { font-size: 14px; }
   .rank-list .val { text-align: right; font: 500 15px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* 名模伸展台：設了造型的角色一人一格，站姿放大兩倍，下面是名字與職業等級 */
+  .runway { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 22px 14px;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .runway li { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; padding: 12px 8px 10px;
+    background: var(--ground); border: 1px solid var(--line); border-radius: 6px; }
+  .runway-doll { width: min(208px, 100%); aspect-ratio: 104 / 112; display: grid; place-items: center; color: var(--line); overflow: hidden; }
+  .runway-doll svg { width: 36%; height: auto; }
+  .runway-doll img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+  .runway b, .runway small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .runway b { margin-top: 8px; font-size: 15px; }
+  .runway small { font: 400 12px var(--body); color: var(--muted); }
+  .runway small:empty { display: none; }
+  .runway:empty { display: none; }
+  #rank-runway { overflow-y: auto; margin-right: -12px; padding-right: 12px; }
+  .rank-days[hidden] { visibility: hidden; }      /* 伸展台不分期間：藏起來但留著位置，右邊的按鈕才不會跳 */
   #rank-train table.hist td b { font: 500 15px var(--mono); }
   /* 練功排行榜的地圖名稱：圖鑑裡有這張圖的做成可以點的字（底下一條虛線），點了彈地圖小卡 */
   #rank-train table.hist button.rank-map { padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer;
@@ -1120,7 +1135,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.56.4</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.57.0</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1289,6 +1304,7 @@
       <nav class="subtabs" role="tablist" aria-label="排行榜分類">
         <button role="tab" data-board="people" aria-selected="true" aria-controls="rank-people">個人排行榜</button>
         <button role="tab" data-board="train" aria-selected="false" aria-controls="rank-train">練功排行榜</button>
+        <button role="tab" data-board="runway" aria-selected="false" aria-controls="rank-runway">名模伸展台</button>
       </nav>
       <div class="boost rank-days" id="rank-days" role="radiogroup" aria-label="統計期間" title="只算結束時間在這段期間內的紀錄（台灣時間）">
         <button class="secondary on" role="radio" aria-checked="true" data-period="week" title="這週一 00:00 起的紀錄">周榜</button>
@@ -1333,6 +1349,10 @@
         </table>
       </div>
       <p class="note" id="rank-train-none">還沒有符合的紀錄。</p>
+    </section>
+    <section id="rank-runway" class="sub-panel" role="tabpanel" aria-label="名模伸展台" hidden>
+      <ol class="runway" id="runway-list" aria-label="設了造型的角色"></ol>
+      <p class="note" id="runway-none">還沒有人設定造型。到紙娃娃換好衣服，按「排行榜造型」就能登上伸展台。</p>
     </section>
     <div class="rank-mask" id="rank-mask" role="status" hidden><div><i aria-hidden="true"></i>載入中…</div></div>
   </div>
@@ -1623,6 +1643,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.57.0", "date": "2026-12-02", "notes": ["排行榜多了「名模伸展台」：所有設了排行榜造型的角色站成一排，寫著名字、等級與職業。"]},
   {"v": "0.56.4", "date": "2026-12-02", "notes": ["「停止分享並結算」按鈕改名為「停止並結算」。"]},
   {"v": "0.56.3", "date": "2026-12-02", "notes": ["周榜、月榜改成自然週、自然月：周榜從這週一 00:00 開始算，月榜從這個月 1 號 00:00 開始算（台灣時間），不再是最近 7 天、30 天。"]},
   {"v": "0.56.2", "date": "2026-12-02", "notes": ["排行榜的期間改成「周榜」「月榜」「總榜」，打開時預設顯示周榜（近 7 天）；月榜是近 30 天，總榜是全部的紀錄。"]},
@@ -6069,7 +6090,8 @@ $("doll-rank-list").addEventListener("click", async (e) => {
 // 個人排行榜：總累計經驗、最高效率、等級三塊，每塊上面是前三名的頒獎台，下面是完整名單。
 // 練功排行榜：同一張地圖 × 職業 × 10 級區間的紀錄合起來算平均效率，看哪裡好練。
 // 切到這個頁籤才抓；同一個查詢一分鐘內不重抓（後端自己也快取一分鐘），按「重新整理」才強迫重抓。
-// 網址 #rank 直接開這個頁籤，#rank/train 直接開練功排行榜。
+// 名模伸展台：所有設了造型的角色的站姿，不分期間。
+// 網址 #rank 直接開這個頁籤，#rank/train 直接開練功排行榜，#rank/runway 直接開名模伸展台。
 const RANK_KEY = "mapleexp.rank-board";
 const RANK_TTL = 60 * 1000;
 const RANK_BAND = 10;      // 等級區間的寬度，跟後端的 LEVEL_BAND 一樣
@@ -6153,7 +6175,7 @@ function paintDoll(slot, look, box = DOLL_PORTRAIT) {
 // 榜上有設造型的角色換成他的紙娃娃：頒獎台畫全身，名單畫頭像。名單很長，捲到看得見（或快看見）才畫，
 // 不然一開頁就要把幾十個人身上每一件的圖都抓下來
 let rankSeen = null;
-function paintPeople(looks) {
+function paintPeople(looks, scope = "#rank-people") {
   rankSeen?.disconnect();
   rankSeen = new IntersectionObserver((entries) => {
     for (const entry of entries) {
@@ -6163,7 +6185,21 @@ function paintPeople(looks) {
       paintDoll(slot, looks[slot.dataset.character], slot.classList.contains("rank-face") ? RANK_FACE : DOLL_PORTRAIT);
     }
   }, { rootMargin: "160px" });
-  for (const slot of document.querySelectorAll("#rank-people [data-character]")) if (looks?.[slot.dataset.character]) rankSeen.observe(slot);
+  for (const slot of document.querySelectorAll(`${scope} [data-character]`)) if (looks?.[slot.dataset.character]) rankSeen.observe(slot);
+}
+
+// 名模伸展台：這幾位照這個順序排在最前面（還沒有這個角色、或還沒設造型的就跳過，等有了自動排進來），
+// 其他設了造型的接在後面，照後端給的順序（角色名字）
+const RUNWAY_FIRST = ["尼可拉絲麻吉", "卍米糕玄師卍", "天竺鼠車車", "卍弘法艾德卍", "高希音那", "海洋離子水"];
+function renderRunway(data) {
+  const list = data?.characters || [];
+  const first = RUNWAY_FIRST.map((name) => list.find((c) => c.character === name)).filter(Boolean);
+  const rest = list.filter((c) => !RUNWAY_FIRST.includes(c.character));
+  const rows = [...first, ...rest];
+  $("runway-list").innerHTML = rows.map((c) =>
+    `<li>${rankSlot("runway-doll", c)}<b title="${esc(c.character)}">${esc(c.character)}</b><small>${esc(rankJoin(rankLv(c.level), c.job))}</small></li>`).join("");
+  $("runway-none").hidden = rows.length > 0;
+  paintPeople(Object.fromEntries(rows.map((c) => [c.character, c.look])), "#rank-runway");
 }
 
 // 這個瀏覽器名下的角色：後端說了算（傳過紀錄的那些），跟能設排行榜造型的是同一批。問不到就當作沒有。
@@ -6285,15 +6321,15 @@ function rankBusy(on) {
 async function rankLoad(force = false) {
   const turn = ++rank.turn;       // 連著切幾次時只認最後一次，前面慢到的回應不蓋掉新的
   const period = rank.period ? `&period=${rank.period}` : "";
-  const path = rank.board === "people"
-    ? `/api/leaderboard?limit=50${period}`
+  const path = rank.board === "people" ? `/api/leaderboard?limit=50${period}`
+    : rank.board === "runway" ? "/api/runway"
     : `/api/training?limit=200${period}${rank.job ? `&job=${encodeURIComponent(rank.job)}` : ""}${rank.level ? `&level=${rank.level}` : ""}`;
   $("rank-state").textContent = "載入中…";
   rankBusy(true);       // 有快取時下一行馬上就回來，畫面還來不及畫，遮罩不會閃一下
   try {
     const hit = await rankGet(path, force);
     if (turn !== rank.turn) return;
-    (rank.board === "people" ? renderPeople : renderTraining)(hit.data);
+    ({ people: renderPeople, train: renderTraining, runway: renderRunway })[rank.board](hit.data);
     // 「哪些角色是我的」另外問，不讓排行榜等它；回來的時候畫面還是這一次的才標
     if (rank.board === "people") rankMine(force).then((mine) => { if (turn === rank.turn) markMine(mine); });
     const at = new Date(hit.at);
@@ -6309,11 +6345,13 @@ async function rankLoad(force = false) {
 }
 
 function setBoard(id) {
-  if (!["people", "train"].includes(id)) id = "people";
+  if (!["people", "train", "runway"].includes(id)) id = "people";
   rank.board = id;
   for (const btn of document.querySelectorAll("#tab-rank [data-board]")) btn.setAttribute("aria-selected", String(btn.dataset.board === id));
   $("rank-people").hidden = id !== "people";
   $("rank-train").hidden = id !== "train";
+  $("rank-runway").hidden = id !== "runway";
+  $("rank-days").hidden = id === "runway";      // 伸展台不分期間
   try { localStorage.setItem(RANK_KEY, id); } catch { /* 存不了就算了 */ }
   if (!$("tab-rank").hidden) {
     history.replaceState(null, "", id === "people" ? "#rank" : `#rank/${id}`);
@@ -6686,7 +6724,7 @@ $("job-hidden").addEventListener("change", (e) => { jobBook.hidden = e.target.ch
 
 // ---------------------------------------------------------------- 功能頁籤
 // 練功助手是原本的整頁，怪物圖鑑另外一頁。選了哪頁記在瀏覽器裡，下次開頁沿用；
-// 網址加 #book 可以直接開圖鑑（分享連結用，#book/items、#book/equips 直接開道具、裝備；#rank、#rank/train 是排行榜，#job/110 是職業分頁的狂戰士、#job/110/guide 是它的攻略），網址上的優先於記住的。
+// 網址加 #book 可以直接開圖鑑（分享連結用，#book/items、#book/equips 直接開道具、裝備；#rank、#rank/train、#rank/runway 是排行榜，#job/110 是職業分頁的狂戰士、#job/110/guide 是它的攻略），網址上的優先於記住的。
 const TAB_KEY = "mapleexp.tab";
 const hasTab = (id) => !!document.querySelector(`.tabs [data-tab="${id}"]`);
 function setTab(id) {
