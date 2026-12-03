@@ -38,6 +38,13 @@ class Effects:
     def __init__(self, tree: dict, container: dict) -> None:
         self.tree, self.container, self.pages = tree, container, {}
 
+    def trim(self, keep: int = 8) -> None:
+        """解開的圖集頁只留最近的幾張（一張 RGBA 動輒幾十 MB，全留著會吃掉好幾 GB 記憶體）；
+        圖集的格子表（不是 .png 的鍵）解析很慢，留著。"""
+        loaded = [k for k in self.pages if k.endswith(".png")]
+        for key in loaded[:-keep]:
+            del self.pages[key]
+
 
 def find_effects(directory: Path) -> Effects | None:
     import UnityPy
@@ -97,6 +104,8 @@ def build_item(item_id: int, folder: str, tree: dict, container: dict, extra: di
         else:
             crops.append(crop_icon(container, asset_key, row["path"], pages))
         rows.append(row)
+    if effects:
+        effects.trim()
     usable = [c for c in crops if c is not None]
     if not usable:
         return None
