@@ -13,8 +13,11 @@
   （翅膀站著在背後，爬梯子時角色背對鏡頭，翅膀就在前面）。這條定位規則是拿 maplestory.io 畫出來的圖一張張對出來的：
   站、走、趴、爬梯，``pos`` 是 1 的原點都剛好落在那一格的眉心上，沒有 ``pos`` 的都落在（肚臍的 x，腳底）。
 
-客戶端找不到 ``zmap``（圖層前後）與 ``smap``（圖層佔哪些欄位），所以 :data:`ORDER` 是照圖層名稱手排的，
-新出現的名稱會由 :func:`clean_z` 放到最上層，``scripts/export_avatar.py`` 會印出來提醒補進去。
+客戶端找不到 ``zmap``（圖層前後）與 ``smap``（圖層佔哪些欄位），所以 :data:`ORDER` 照 maplestory.io 的 GMS v83 zmap 排，
+客戶端多出來的名稱手插進去；新出現的名稱會由 :func:`clean_z` 放到最上層，``scripts/export_avatar.py`` 會印出來提醒補進去。
+
+站立、走路用 1 還是 2（``stand1``／``stand2``）是看武器類型的：一般武器的 ``info/stand``、``info/walk``，
+時裝武器兩種都畫了，遊戲照當成的那個類型挑（雙手劍、槍、矛、弩…站著是 ``stand2``），見 :func:`type_stances`。
 
 ``web/avatar.json`` 是目錄，``packs`` 記每件放在 ``web/avatar/`` 哪一包的哪一段（見 :func:`pack_key`）。
 一件是一段 JSON 緊接著它的 WebP 圖集，網頁用 Range 只抓那一段，選到才載。JSON 長這樣::
@@ -29,6 +32,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from typing import Any, Callable, Iterator
 
 STAND_ACTIONS = ("stand1", "stand2", "walk1", "walk2")
@@ -43,32 +47,29 @@ EFFECT_BELOW, EFFECT_OVER = "itemEffectBelow", "itemEffectOver"
 EFFECT_DELAY = 100
 MAX_LINK_HOPS = 8
 
-# 由後到前。背面（爬梯子、繩子）的部位都是 back 開頭，放在一起；有些時裝正面的格子也混了 backCap 等（垂在腦後、身後的部分），網頁面向前方時把這段排到身體後面
+# 由後到前。這是遊戲的 ``Base/zmap.img``（從 maplestory.io 抓的 GMS v83 版，這個客戶端的圖層名稱跟它一樣），
+# 客戶端沒有這張表。多出來的名稱（zmap 裡沒有、時裝圖上有的，例如 ``capeOverBody``、各種 ``…EffectUnder``）
+# 插在名字最像的那一層旁邊；``itemEffectBelow``、``itemEffectOver`` 是自己加的，放道具特效。
+# 背面（爬梯子、繩子）的部位都是 back 開頭，zmap 本來就排在身體後面：有些時裝正面的格子也混了 backCap 等（垂在腦後、身後的部分），照這個順序就畫在身體後面
 ORDER = """
-characterStart itemEffectBelow backWing backTamingMobMid backSaddle
-hairBelowBody capAccessoryBelowBody capBelowBody capeUnderBody capeBelowBody shieldBelowBody
-weaponBelowBodyEffectUnder weaponBelowBody
-mailChestBelowBody gloveBelowBody gloveWristBelowBody body gloveWristOverBody gloveOverBody capeOverBody emotionOverBody
-mailChestBelowPants pantsBelowShoes shoes pants shoesOverPants pantsOverShoesBelowMailChest shoesTop
-mailChest mail pantsOverMailChest mailChestOverPants mailChestTop
-armBelowHead mailArmBelowHead armBelowHeadOverMailChest mailArmBelowHeadOverMailChest
-gloveBelowHead gloveWristBelowHead mailChestOverHighest cape capeBelowHead weaponOverArmBelowHead
-capBelowHead capBelowHair shield accessoryEar head accessoryFaceBelowFace accessoryEyeBelowFace face hairShade hair
-accessoryFaceOverFaceBelowCap accessoryFace capAccessoryBelowAccFace accessoryEye
-capBelowAccessory cap capAccessory accessoryFaceOverCap accessoryEyeOverCap hairOverHead accessoryEarOverHair capOverHair
-shieldBelowArm weaponBelowArmEffectUnder weaponBelowArm arm weaponOverGloveBelowMailArm gloveBelowMailArm gloveWristBelowMailArm mailArm
-handBelowWeapon gloveBelowWeapon gloveWristBelowWeapon armOverHairBelowWeapon mailArmOverHairBelowWeapon
-weaponEffectUnder weapon weaponOverBodyEffectUnder weaponOverBody weaponOverArm armOverHair mailArmOverHair capeWeapon capeOverWepon
-weaponBelowHand weaponOverHand handOverHair glove gloveWrist gloveOverHair gloveWristOverHair
-weaponOverGloveEffectUnder weaponOverGlove weaponWristOverGloveEffectUnder weaponWristOverGlove shieldOverHair
-capeOverHead capeOverFace
-backBody backShoesBelowPants backGloveWrist backGlove backShoes backPantsBelowShoes backPants
-backPantsOverShoesBelowMailChest backMailChestBelowPants backMailChest backPantsOverMailChest backMailChestOverPants
-backMailChestAccessory backHairBelowHead backHead backAccessoryEar backHair backHairBelowCap backHairBelowCapNarrow
-backHairBelowCapWide backCapAccessory backCap backCapOverHair backAccessoryOverHead backMailChestOverHead
-backCape backHairOverCape backShieldBelowBody backShield backWeaponEffectUnder backWeapon backWeaponOverShield
-backWeaponOverGlove backWeaponOverHead
-itemEffectOver characterEnd
+characterStart itemEffectBelow backTamingMobMid backMobEquipUnderSaddle backSaddle backMobEquipMid backTamingMobFront backMobEquipFront mobEquipRear
+tamingMobRear saddleRear backWeaponEffectUnder backWeapon backHairBelowHead backShieldBelowBody backMailChestAccessory backCapAccessory
+backAccessoryFace backAccessoryEar backBody backGlove backGloveWrist backWeaponOverGlove backMailChestBelowPants backPantsBelowShoes
+backShoesBelowPants backPants backShoes backPantsOverShoesBelowMailChest backMailChest backPantsOverMailChest backMailChestOverPants backHead
+backAccessoryFaceOverHead backAccessoryOverHead backMailChestOverHead backCape backHairBelowCap backHairBelowCapNarrow backHairBelowCapWide
+backWeaponOverHead backCap backHair backCapOverHair backShield backWeaponOverShield backWing backHairOverCape weaponBelowBodyEffectUnder
+weaponBelowBody hairBelowBody capeUnderBody capeBelowBody shieldBelowBody capAccessoryBelowBody capBelowBody gloveBelowBody gloveWristBelowBody
+mailChestBelowBody body gloveOverBody capeOverBody mailChestBelowPants pantsBelowShoes shoes pants mailChestOverPants shoesOverPants
+pantsOverShoesBelowMailChest shoesTop mailChest mail pantsOverMailChest mailChestOverHighest gloveWristOverBody mailChestTop weaponOverBodyEffectUnder
+weaponOverBody armBelowHead mailArmBelowHead armBelowHeadOverMailChest gloveBelowHead mailArmBelowHeadOverMailChest gloveWristBelowHead
+weaponOverArmBelowHead shield weaponEffectUnder weapon arm hand glove mailArm gloveWrist cape capeBelowHead capBelowHead head hairShade
+accessoryFaceBelowFace accessoryEyeBelowFace face accessoryFaceOverFaceBelowCap capBelowAccessory accessoryEar capAccessoryBelowAccFace accessoryFace
+accessoryEyeShadow accessoryEye capBelowHair hair cap capAccessory accessoryFaceOverCap accessoryEyeOverCap hairOverHead accessoryEarOverHair
+capOverHair shieldBelowArm weaponBelowArmEffectUnder weaponBelowArm armOverHairBelowWeapon mailArmOverHairBelowWeapon armOverHair
+weaponOverGloveBelowMailArm gloveBelowMailArm mailArmOverHair gloveWristBelowMailArm capeWeapon capeOverWepon weaponOverArm handBelowWeapon
+gloveBelowWeapon gloveWristBelowWeapon shieldOverHair weaponBelowHand weaponOverHand handOverHair gloveOverHair gloveWristOverHair
+weaponOverGloveEffectUnder weaponOverGlove capeOverHead capeOverFace weaponWristOverGloveEffectUnder weaponWristOverGlove emotionOverBody
+backSaddleFront saddleMid tamingMobMid mobEquipUnderSaddle saddleFront mobEquipMid tamingMobFront mobEquipFront itemEffectOver characterEnd
 """.split()
 _RANK = set(ORDER)
 _TYPO = {"weapnBelowBody": "weaponBelowBody", "Cape": "cape", "Cp": "cap", "Weapon": "weapon"}
@@ -290,6 +291,27 @@ def type_attacks(weapons: dict[int, dict]) -> dict[str, list[str]]:
             seen.setdefault(kind, []).append(tree)
     return {str(kind): [a for a in ATTACKS if 2 * sum(a in tree for tree in trees) >= len(trees)]
             for kind, trees in sorted(seen.items())}
+
+
+def type_stances(weapons: dict[int, dict]) -> dict[str, list[int]]:
+    """每種武器類型站立、走路用第幾組：``{"43": [2, 2], …}``，一般（非時裝）武器 ``info/stand``、``info/walk`` 最多的那個。
+
+    時裝武器 ``stand1``、``stand2`` 都有畫，遊戲照它當成的類型挑；類型自己沒寫在哪裡，只能從同類型的一般武器看。
+    少數一般武器跟同類型的其他把不一樣（雙手劍有一把是 1），所以取多數。只列不是 ``[1, 1]`` 的類型。
+    """
+    seen: dict[int, Counter[tuple[int, int]]] = {}
+    for item_id, tree in weapons.items():
+        info = tree.get("info") if isinstance(tree.get("info"), dict) else {}
+        kind = item_id // 10000 % 100
+        if kind in WEAPON_TYPES and not info.get("cash"):
+            pick = tuple(info.get(key) if info.get(key) in (1, 2) else 1 for key in ("stand", "walk"))
+            seen.setdefault(kind, Counter())[pick] += 1
+    out = {}
+    for kind, counts in sorted(seen.items()):
+        best = counts.most_common(1)[0][0]
+        if best != (1, 1):
+            out[str(kind)] = list(best)
+    return out
 
 
 def style_name(name: str) -> str:

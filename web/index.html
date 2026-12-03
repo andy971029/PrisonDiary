@@ -1247,7 +1247,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.59.3</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.59.4</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1764,6 +1764,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.59.4", "date": "2026-12-03", "notes": ["紙娃娃與伸展台的雙手劍、雙手斧、雙手棍、槍、矛、弩改成跟遊戲一樣用雙手拿著站（熱狗叉這類時裝武器以前是單手垂著）。", "圖層前後改照遊戲的順序：站著時手會握在武器握柄外面，不再被武器蓋住；手套、耳環、披風等跟手臂、頭的前後也跟遊戲一致。", "伸展台上偶爾少畫一件衣服（例如上衣沒穿上）的問題：讀圖失敗會自動重抓，也不會一直留著少一件的樣子。"]},
   {"v": "0.59.3", "date": "2026-12-03", "notes": ["主舞台的燈架下吊了一塊「屮皮炎派對屮」的匾額，放在最後面，聚光燈和角色都疊在它前面。"]},
   {"v": "0.59.2", "date": "2026-12-03", "notes": ["伸展台的時裝清單拿掉底下那行套用說明，畫面更簡潔。"]},
   {"v": "0.59.1", "date": "2026-12-03", "notes": ["主舞台上方也加了一條鑲金邊的燈架，金色聚光燈都掛在同一條橫桿上、高度一致，跟下面那區的燈架對齊。"]},
@@ -5469,6 +5470,21 @@ function dollNeeds() {
   const mixes = ["face", "hair"].map(dollMixId).filter((id) => id != null);
   return { ids: [2000 + doll.skin, 12000 + doll.skin, doll.face, doll.hair, ...Object.values(doll.worn), ...mixes], mixes };
 }
+// 一次抓一套造型的檔案。讀失敗的（網路一時不順）隔一下再抓，最多再試 DOLL_RETRIES 次；
+// 不然那件就整件不見（伸展台上沒穿上衣），而且伸展台會把少一件的結果一直留著
+const DOLL_RETRIES = 2;
+async function dollLoadAll(ids) {
+  let results = await Promise.allSettled(ids.map(dollLoad));
+  for (let tries = 1; tries <= DOLL_RETRIES && results.some((r) => r.status === "rejected"); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 500 * tries));
+    results = await Promise.allSettled(results.map((r, i) => {
+      if (r.status === "fulfilled") return r.value;
+      doll.files.delete(ids[i]);
+      return dollLoad(ids[i]);
+    }));
+  }
+  return results;
+}
 // 載好的檔案排成 dollCompose 要的樣子；讀不到的那幾件丟掉（也從快取拿掉，下次重抓）
 function dollReady({ ids, mixes }, results) {
   results.forEach((r, i) => { if (r.status === "rejected") doll.files.delete(ids[i]); });
@@ -5482,7 +5498,7 @@ async function dollRefresh() {
   dollBusy(true);       // 檔案都在快取裡時下面馬上就回來，畫面還來不及畫，遮罩不會閃一下
   dollRenderWorn();
   dollRenderMisses();
-  const results = await Promise.allSettled(ids.map(dollLoad));
+  const results = await dollLoadAll(ids);
   if (token !== doll.token) return;
   const failed = results.filter((r) => r.status === "rejected").length;
   dollBusy(false);      // 走到這裡的是最後一次換裝；被後面取代的那幾次在上面就 return 了，遮罩留給最後那次收
@@ -5491,12 +5507,16 @@ async function dollRefresh() {
   doll.readyToken = token;
   dollPlay();
 }
-// 站立與走路要看武器：雙手武器只有 stand2
+// 站立與走路要看武器類型，跟遊戲一樣：雙手劍、雙手斧、雙手棍、槍、矛、弩站著是 stand2（雙手劍走路是 walk1、其他 walk2），
+// 其他類型是 1。時裝武器兩組都畫了，照 avatar.json 的 stances（從一般武器的 info/stand、info/walk 統計的）挑；
+// 這件剛好沒畫要的那組，就用它有的那組
 const dollAction = () => dollBasic(doll.action);
 function dollBasic(action) {
   if (action !== "stand" && action !== "walk") return action;
   const weapon = doll.ready.find((x) => x.id === doll.worn.weapon)?.file.w?.[dollArt()];
-  return weapon && !weapon[`${action}1`] && weapon[`${action}2`] ? `${action}2` : `${action}1`;
+  if (!weapon) return `${action}1`;
+  const want = `${action}${doll.index.stances?.[dollGroup()]?.[action === "stand" ? 0 : 1] || 1}`, other = `${action}${want.endsWith("1") ? 2 : 1}`;
+  return weapon[want] || !weapon[other] ? want : other;
 }
 function dollParts(entry, action, index) {
   const { file } = entry;
@@ -5586,12 +5606,13 @@ function dollCompose(action, index, effTime = dollEffTime()) {
     if (part) placed.push({ file, part, effect: true, ...dollEffectPlace(id, key, anchors, part) });
   }
   // 被遮住的部位（頭、臉、頭髮）照樣放，骨架點還要給別人用（面具遮了頭，帽子還是錨在頭上），只是不畫
-  // 面向前方時，背面那段圖層（backCap、backHair、backCape…）排到身體後面：有 51 件（假髮、寧靜的心、幾件披風、鞋子…）
-  // 正面的格子裡也放了背面的圖，是垂在腦後、身後的長髮與飾物；照背面的順序畫在最上層會蓋住整張臉
-  const lo = doll.rank.get("backBody"), hi = doll.rank.get("itemEffectOver"), behind = doll.rank.get("itemEffectBelow") + 0.5;
+  // 前後照遊戲的 zmap（avatar.json 的 order）。有 51 件（假髮、寧靜的心、幾件披風、鞋子…）正面的格子裡也放了背面的圖
+  // （backCap、backHair、backCape…），是垂在腦後、身後的長髮與飾物，要畫在身體後面：zmap 本來就這樣排，
+  // 這裡再保證一次，v0.59.4 以前的 avatar.json（背面那段排在最上層）還在快取裡時才不會蓋住整張臉
+  const body = doll.rank.get("body"), behind = doll.rank.get("itemEffectBelow") + 0.5;
   const rank = (e) => {
     const r = doll.rank.get(e.z || e.part[6]) ?? Infinity;      // 特效的前後照這個動作的 z，不是匯出時寫死在圖上的
-    return !back && r >= lo && r < hi ? behind + (r - lo) / (hi - lo) / 2 : r;
+    return !back && !e.effect && e.part[6].startsWith("back") && r > body ? behind + r / 1e4 : r;
   };
   return placed.filter((e) => e.effect || !hidden.has(e.part[6])).map((e, i) => ({ ...e, i })).sort((a, b) => rank(a) - rank(b) || a.i - b.i);
 }
@@ -5846,7 +5867,7 @@ function dollBorrow(look, ready, work) {
 async function dollPortrait(raw, box = DOLL_PORTRAIT) {
   await dollIndex();
   const { look, needs } = dollBorrow(raw, null, () => ({ look: dollLook(), needs: dollNeeds() }));
-  const ready = dollReady(needs, await Promise.allSettled(needs.ids.map(dollLoad)));
+  const ready = dollReady(needs, await dollLoadAll(needs.ids));
   if (!ready.some((x) => x.id === needs.ids[0])) throw new Error("讀不到角色的身體");
   return dollBorrow(look, ready, () => dollSnapshot(box));
 }
@@ -6350,7 +6371,7 @@ function runwayActor(raw) {
     const job = (async () => {
       await dollIndex();
       const { look, needs } = dollBorrow(raw, null, () => ({ look: dollLook(), needs: dollNeeds() }));
-      const ready = dollReady(needs, await Promise.allSettled(needs.ids.map(dollLoad)));
+      const ready = dollReady(needs, await dollLoadAll(needs.ids));
       const body = ready.find((x) => x.id === needs.ids[0])?.file;
       if (!body) throw new Error("讀不到角色的身體");
       return dollBorrow(look, ready, () => {
@@ -6377,10 +6398,11 @@ function runwayActor(raw) {
           const cycle = delays.reduce((a, b) => a + b, 0);
           acts.push({ action, delays, loops: Math.max(1, Math.ceil(RUNWAY_HOLD / cycle)) });
         }
-        return { look, ready, acts, box: { w: half * 2, h: bottom - top, x: half, y: -top, below: bottom } };
+        return { look, ready, acts, box: { w: half * 2, h: bottom - top, x: half, y: -top, below: bottom }, partial: ready.length < needs.ids.length };
       });
     })();
-    job.catch(() => runway.cache.delete(id));
+    // 少了幾件（重試完還是讀不到）的照樣先畫，但不留著：下次排行榜重新整理或切回伸展台時整套再算一次
+    job.then((data) => { if (data.partial) runway.cache.delete(id); }, () => runway.cache.delete(id));
     runway.cache.set(id, job);
   }
   return runway.cache.get(id);

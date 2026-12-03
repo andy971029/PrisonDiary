@@ -329,11 +329,13 @@ def main() -> int:
     icons.save(DIR / "icons.png")
     index = write_packs(packs)
     backs = export_backs(directory)
-    attacks = avatar.type_attacks({int(n): t for n, t in assets.items() if n.startswith(("013", "014"))})
+    weapons = {int(n): t for n, t in assets.items() if n.startswith(("013", "014"))}
+    attacks = avatar.type_attacks(weapons)
+    stances = avatar.type_stances(weapons)
     if not backs:
         print("找不到購物商場試穿的背景（Bg_Preview_*），紙娃娃只有素色背景", file=sys.stderr)
     OUT.write_text(json.dumps({
-        "order": avatar.ORDER, "skins": skins, "hair": hair, "face": face, "items": items, "packs": index, "backs": backs, "attacks": attacks,
+        "order": avatar.ORDER, "skins": skins, "hair": hair, "face": face, "items": items, "packs": index, "backs": backs, "attacks": attacks, "stances": stances,
         "cats": [[key, label] for key, _, label in avatar.CATEGORIES.values()],
     }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     count = sum(len(v) for v in items.values())

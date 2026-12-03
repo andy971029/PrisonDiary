@@ -72,6 +72,18 @@ class Collect(unittest.TestCase):
         }
         self.assertEqual(avatar.type_attacks(weapons), {"30": ["swingO1"], "45": ["shoot1"]})
 
+    def test_type_stances_take_the_most_common_and_skip_one_handed(self):
+        weapons = {
+            1432000: {"info": {"stand": 2, "walk": 2}},
+            1432001: {"info": {"stand": 2, "walk": 2}},
+            1432002: {"info": {"stand": 1, "walk": 1}},
+            1402000: {"info": {"stand": 2, "walk": 1}},
+            1302000: {"info": {"stand": 1, "walk": 1}},
+            1332000: {"info": {}},
+            1702000: {"info": {"cash": 1, "stand": 2, "walk": 2}},
+        }
+        self.assertEqual(avatar.type_stances(weapons), {"40": [2, 1], "43": [2, 2]})
+
     def test_action_with_no_pictures_is_left_out(self):
         tree = {"sit": {"0": {"delay": 100}}}
         self.assertEqual(avatar.collect_actions(tree, [], avatar.Parts()), {})
@@ -146,6 +158,9 @@ class Layers(unittest.TestCase):
         self.assertLess(at("hairShade"), at("hair"))
         self.assertLess(at("hairShade"), at("hairOverHead"))
         self.assertLess(at("arm"), at("weaponOverHand"))
+        self.assertLess(at("weapon"), at("arm"))              # 遊戲的 zmap：站著（stand1）的手握在武器握柄外面
+        self.assertLess(at("weaponOverArm"), at("handOverHair"))
+        self.assertLess(at("backHair"), at("body"))            # 正面格子裡混的背面圖層畫在身體後面
         self.assertLess(at("itemEffectBelow"), at("body"))
         self.assertLess(at("backWeaponOverHead"), at("itemEffectOver"))
 
