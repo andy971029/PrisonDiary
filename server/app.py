@@ -28,9 +28,14 @@ uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登
 
 診斷快照與問題回報：網頁每結算一段紀錄、或辨識一直讀不到東西時，會把辨識用到的那幾塊畫面（原尺寸的小裁切圖）
 與當時的引擎狀態傳上來（/api/snapshots）；使用者按「回報問題」時另外帶整張畫面、描述與 log（/api/reports）。
-圖片存在資料檔旁邊的 snapshots/<代碼>/ 資料夾，資料表只記索引。自動快照留 30 天、回報留 180 天，
-全部超過 300 MB 就從最舊的刪。回報另外轉發到 Discord（webhook 網址放在環境變數 PRISONDIARY_DISCORD_WEBHOOK
-或這個檔旁邊的 discord_webhook.txt；沒設就只存在這裡）。這些都只收不出，查看時直接讀資料夾。
+圖片存在資料檔旁邊的 snapshots/<代碼>/ 資料夾，資料表只記索引。自動快照留 30 天、加起來超過 300 MB 就從最舊的刪；
+回報一律不刪。回報另外轉發到 Discord（webhook 網址放在環境變數 PRISONDIARY_DISCORD_WEBHOOK
+或這個檔旁邊的 discord_webhook.txt；沒設就只存在這裡）。自動快照只收不出，查看時直接讀資料夾。
+
+回報的處理狀態與對話：每則回報有狀態（已送出 → 處理中 → 處理完畢，後兩個由開發者在後臺改），底下是一串對話
+（report_messages：回報者的補充、開發者的回覆、狀態變更的系統訊息，都可以附圖）。回報者用送出時的瀏覽器金鑰
+看自己的回報（「我的回報」），沒帶金鑰送的看不到。雙方各自記「看到第幾則」：回報者有沒讀的開發者訊息或狀態變更、
+開發者有沒打開過的回報或沒讀的回報者訊息，就各自亮紅點。回報者的補充也轉發到 Discord。
 
 路徑：
     POST   /api/records        {"records": [...]}，回 {"accepted": [uid], "rejected": [{uid, reason}], "uncounted": [{uid, reason}]}
@@ -56,6 +61,12 @@ uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登
     POST   /api/reports        {"key"?, "version", "note", "state", "log", "crops", "frame": JPEG, "attachments": [JPEG]}，
                                回 {"code", "relayed"}。attachments 是使用者自己附的圖（最多 3 張）；
                                relayed 是有沒有設 Discord（轉發在背景做，失敗只寫 log）
+    POST   /api/reports/mine   {"key"}，回 {"reports": [{code, status, at, note, character, mapName, fixedIn, unread, messages}],
+                               "unread": 有沒讀東西的回報數}，這把金鑰送的回報，新的在前
+    POST   /api/reports/thread {"key", "code"}，回那則回報的描述、狀態、看得到的檔名與整段對話 {messages: [{id, author, body, files, at}]}，
+                               順便記成看過了
+    POST   /api/reports/reply  {"key", "code", "body", "attachments": [JPEG]}，在自己的回報底下補充（最多 1000 字、3 張圖），回 {"message"}
+    POST   /api/reports/file   {"key", "code", "name"}，回那張圖（JPEG）：整張畫面、自己附的圖、對話裡的圖
     GET    /api/notices        {"notices": [{id, title, body, at}]}，目前顯示中的公告，新的在前（最多 NOTICE_PUBLIC 則）
     GET    /api/health         {"ok": true, "records": 筆數, "counted": 算進排行榜的筆數}
     GET    /                   轉去網站的排行榜頁籤
@@ -68,6 +79,12 @@ uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登
     POST   /admin/api/notices  {"title", "body"}，發布一則新公告，回 {"id"}
     POST   /admin/api/notices/<id>         {"title"?, "body"?, "hidden"?}，修改（改內容不會讓看過的人再看一次）
     POST   /admin/api/notices/<id>/delete  刪掉
+    GET    /admin/api/unread   {"reports": 有沒看過東西的回報數}
+    GET    /admin/api/reports  ?status=sent|working|done，回報列表 {unread, rows}，沒看過的在前
+    GET    /admin/api/reports/<代碼>             完整內容（狀態 JSON、描述與 log、所有檔名、對話），順便記成看過了
+    GET    /admin/api/reports/<代碼>/files/<檔名> 資料夾裡的一個檔
+    POST   /admin/api/reports/<代碼>/status      {"status", "fixedIn"?}，改狀態（處理完畢可以帶修正的版本），對話裡留一則系統訊息
+    POST   /admin/api/reports/<代碼>/reply       {"body", "attachments"?}，回覆回報者
     POST   /api/records/delete、DELETE /api/records/<uid>
                                舊版網頁刪紀錄時會叫的；現在不刪了，照樣回 204，舊網頁才不會卡著一直重試
 """
@@ -131,8 +148,18 @@ REPORT_ATTACH_BYTES = 2 * 1024 * 1024
 SNAP_DAILY = 300                  # 一個瀏覽器一天最多幾份自動快照
 REPORT_DAILY = 30                 # 一個瀏覽器一天最多回報幾次
 SNAP_KEEP_MS = 30 * 86_400_000
-REPORT_KEEP_MS = 180 * 86_400_000
-SNAP_MAX_BYTES = 300 * 1024 * 1024
+SNAP_MAX_BYTES = 300 * 1024 * 1024  # 自動快照加起來的上限；回報不算在內，也一律不刪
+# 回報的處理狀態：使用者送出時是 sent，之後由開發者在後臺改
+REPORT_STATUSES = {"sent": "已送出", "working": "處理中", "done": "處理完畢"}
+REPORT_MINE = 100                 # 「我的回報」最多列幾則
+MESSAGE_BODY = 1000               # 回報底下一則對話最多幾個字
+MESSAGE_IMAGES = 3                # 一則對話最多附幾張圖（網頁跟附圖一樣先轉成 JPEG）
+MESSAGE_DAILY = 30                # 一個瀏覽器一天最多補充幾則
+MAX_MESSAGE_BODY = 8 * 1024 * 1024  # 一則對話的請求上限：三張 2 MB 的圖 base64 之後
+FIXED_IN = re.compile(r"[0-9]{1,3}(\.[0-9]{1,3}){1,3}\Z")   # 處理完畢時填的修正版本，例如 0.59.5
+REPORT_CODE = re.compile(r"[A-HJ-NP-Z2-9]{6}\Z")
+# 使用者自己看得到的檔案：整張畫面、自己附的圖、對話裡的圖；狀態、log 與裁切圖只在後臺看
+REPORT_USER_FILE = re.compile(r"(frame|attach-[1-9]|m[0-9]{1,9}-[1-9])\.jpg\Z")
 CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # 沒有 0/O、1/I，念給別人聽不會搞混
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 JPEG_MAGIC = b"\xff\xd8\xff"
@@ -216,6 +243,16 @@ CREATE TABLE IF NOT EXISTS snapshots (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS snapshots_uid ON snapshots (uid);
 CREATE INDEX IF NOT EXISTS snapshots_created ON snapshots (created_at);
+CREATE TABLE IF NOT EXISTS report_messages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,   -- 只增不減：已讀記的是「看到第幾則」
+    code       TEXT NOT NULL,                       -- 哪一則回報（snapshots.code）
+    author     TEXT NOT NULL,                       -- user（回報者）、dev（開發者）或 system（狀態變更）
+    body       TEXT NOT NULL,
+    files      TEXT NOT NULL DEFAULT '',            -- 附的圖，存在 snapshots/<代碼>/m<id>-<n>.jpg，逗號分隔
+    ip         TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS report_messages_code ON report_messages (code, id);
 CREATE TABLE IF NOT EXISTS looks (
     character  TEXT PRIMARY KEY,
     look       TEXT NOT NULL,
@@ -529,6 +566,8 @@ def validate_snapshot(raw: object, *, report: bool = False) -> dict:
     state = raw["state"]
     character = state.get("character")
     out["character"] = character.strip()[:24] if isinstance(character, str) else ""
+    map_name = state.get("mapName")
+    out["map_name"] = map_name.strip()[:60] if isinstance(map_name, str) else ""
     if report:
         out["note"] = _text(raw, "note", REPORT_NOTE, multiline=True)
         out["log"] = _text(raw, "log", REPORT_LOG, multiline=True)
@@ -560,6 +599,20 @@ def validate_snapshot(raw: object, *, report: bool = False) -> dict:
             raise Invalid("crops 的名稱不對")
         out["crops"][name] = _blob(value, (PNG_MAGIC, JPEG_MAGIC), SNAP_CROP_BYTES, f"crops.{name}")
     return out
+
+
+def validate_message(raw: object) -> tuple[str, list[bytes]]:
+    """回報底下的一則對話：(內文, JPEG 圖)。內文與圖至少要有一樣；不合格丟 Invalid。"""
+    if not isinstance(raw, dict):
+        raise Invalid("內容要是一個物件")
+    body = _text(raw, "body", MESSAGE_BODY, multiline=True).strip()
+    images = raw.get("attachments") if raw.get("attachments") is not None else []
+    if not isinstance(images, list) or len(images) > MESSAGE_IMAGES:
+        raise Invalid(f"attachments 要是最多 {MESSAGE_IMAGES} 張的陣列")
+    blobs = [_blob(value, JPEG_MAGIC, REPORT_ATTACH_BYTES, f"attachments[{i}]") for i, value in enumerate(images)]
+    if not body and not blobs:
+        raise Invalid("要寫點什麼或附一張圖")
+    return body, blobs
 
 
 def new_code() -> str:
@@ -684,6 +737,7 @@ class Store:
             if column not in {row[1] for row in self._db.execute("PRAGMA table_info(records)")}:
                 self._db.execute(f"ALTER TABLE records ADD COLUMN {column} REAL")
         self._restatus()
+        self._migrate_reports()
         # 門檻是後來才加的：之前收下的短紀錄在啟動時清掉
         self._db.execute("DELETE FROM records WHERE active_sec < ?", (MIN_ACTIVE_SEC,))
         self._db.commit()
@@ -691,6 +745,31 @@ class Store:
     def close(self) -> None:
         with self._lock:
             self._db.close()
+
+    def _migrate_reports(self) -> None:
+        """回報的處理狀態與已讀是後來才加的欄位：舊的資料檔補上，舊回報算「已送出」、開發者看過了。
+
+        user_seen 與 admin_seen 記的是「看到第幾則對話」（report_messages.id）；admin_seen 是 -1
+        代表開發者還沒打開過這則回報（新回報）。地圖名稱原本只在 state.json 裡，補欄位時讀出來。
+        """
+        have = {row[1] for row in self._db.execute("PRAGMA table_info(snapshots)")}
+        for column, ddl in (("status", "TEXT NOT NULL DEFAULT ''"), ("fixed_in", "TEXT NOT NULL DEFAULT ''"),
+                            ("map_name", "TEXT"), ("user_seen", "INTEGER NOT NULL DEFAULT 0"),
+                            ("admin_seen", "INTEGER NOT NULL DEFAULT 0")):
+            if column not in have:
+                self._db.execute(f"ALTER TABLE snapshots ADD COLUMN {column} {ddl}")
+        self._db.execute("UPDATE snapshots SET status = 'sent' WHERE kind = 'report' AND status = ''")
+        missing = self._db.execute("SELECT code FROM snapshots WHERE kind = 'report' AND map_name IS NULL").fetchall()
+        for (code,) in missing:
+            name = ""
+            if self.snap_dir is not None:
+                try:
+                    state = json.loads((self.snap_dir / code / "state.json").read_text(encoding="utf-8"))
+                    name = state.get("mapName") if isinstance(state.get("mapName"), str) else ""
+                except (OSError, ValueError, AttributeError):
+                    pass
+            self._db.execute("UPDATE snapshots SET map_name = ? WHERE code = ?", ((name or "").strip()[:60], code))
+        self._db.execute("CREATE INDEX IF NOT EXISTS snapshots_reporter ON snapshots (reporter, kind, created_at)")
 
     def _restatus(self) -> None:
         cur = self._db.execute("SELECT uid, level, job, map_name, cum_net, active_sec, status FROM records")
@@ -892,27 +971,28 @@ class Store:
             for name, data in files.items():
                 (folder / name).write_bytes(data)
             self._db.execute(
-                "INSERT INTO snapshots (code, kind, uid, reason, note, character, version, reporter, ip, created_at, bytes, files)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO snapshots (code, kind, uid, reason, note, character, version, reporter, ip, created_at, bytes, files,"
+                " status, map_name, admin_seen)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (code, snap["kind"], snap["uid"], snap["reason"], snap["note"], snap["character"], snap["version"],
-                 reporter, ip, now_ms, size, ",".join(files)),
+                 reporter, ip, now_ms, size, ",".join(files),
+                 "sent" if report else "", snap.get("map_name", ""), -1 if report else 0),
             )
             self._db.commit()
             self._prune(now_ms)
         return code
 
     def _prune(self, now_ms: int) -> None:
-        """自動快照留 30 天、回報留 180 天；全部超過上限就從最舊的刪（自動快照先刪）。呼叫前要拿著鎖。"""
+        """自動快照留 30 天，加起來超過上限就從最舊的刪。回報（連同底下的對話與圖）一律不刪。呼叫前要拿著鎖。"""
         old = self._db.execute(
-            "SELECT code FROM snapshots WHERE (kind = 'report' AND created_at < ?) OR (kind <> 'report' AND created_at < ?)",
-            (now_ms - REPORT_KEEP_MS, now_ms - SNAP_KEEP_MS),
+            "SELECT code FROM snapshots WHERE kind <> 'report' AND created_at < ?", (now_ms - SNAP_KEEP_MS,),
         ).fetchall()
         doomed = [code for (code,) in old]
-        total = self._db.execute("SELECT COALESCE(SUM(bytes), 0) FROM snapshots").fetchone()[0]
+        total = self._db.execute("SELECT COALESCE(SUM(bytes), 0) FROM snapshots WHERE kind <> 'report'").fetchone()[0]
         total -= sum(self._db.execute("SELECT bytes FROM snapshots WHERE code = ?", (c,)).fetchone()[0] for c in doomed)
         if total > self.snap_max_bytes:
             rest = self._db.execute(
-                "SELECT code, bytes FROM snapshots ORDER BY kind = 'report', created_at"
+                "SELECT code, bytes FROM snapshots WHERE kind <> 'report' ORDER BY created_at"
             ).fetchall()
             for code, size in rest:
                 if total <= self.snap_max_bytes:
@@ -926,6 +1006,181 @@ class Store:
         if doomed:
             self._db.executemany("DELETE FROM snapshots WHERE code = ?", [(c,) for c in doomed])
             self._db.commit()
+
+    # ------------------------------------------------------------ 回報的狀態與對話
+    # 使用者端：回報者（瀏覽器金鑰的雜湊）只看得到自己的回報。沒帶金鑰送的回報（reporter 是 "ip:…"）誰都看不到。
+    # 未讀：使用者端是「有比 user_seen 新的開發者訊息或狀態變更」；開發者端是「還沒打開過（admin_seen = -1）
+    # 或有比 admin_seen 新的使用者訊息」。打開那則回報（thread）才算看過。
+    _UNREAD_USER = ("EXISTS (SELECT 1 FROM report_messages m WHERE m.code = s.code AND m.author <> 'user'"
+                    " AND m.id > s.user_seen)")
+    _UNREAD_ADMIN = ("(s.admin_seen < 0 OR EXISTS (SELECT 1 FROM report_messages m WHERE m.code = s.code"
+                     " AND m.author = 'user' AND m.id > s.admin_seen))")
+
+    def _report(self, code: str, owner: str | None) -> tuple | None:
+        """(code, reporter, files, note, character, map_name, version, status, fixed_in, created_at)；
+        owner 給了就只找這個回報者的。呼叫前要拿著鎖。"""
+        sql = ("SELECT code, reporter, files, note, character, map_name, version, status, fixed_in, created_at"
+               " FROM snapshots WHERE code = ? AND kind = 'report'")
+        args: tuple = (code,)
+        if owner is not None:
+            sql += " AND reporter = ?"
+            args += (owner,)
+        return self._db.execute(sql, args).fetchone()
+
+    def _messages(self, code: str) -> list[dict]:
+        rows = self._db.execute(
+            "SELECT id, author, body, files, created_at FROM report_messages WHERE code = ? ORDER BY id", (code,)).fetchall()
+        return [{"id": i, "author": a, "body": b, "files": f.split(",") if f else [], "at": t}
+                for i, a, b, f, t in rows]
+
+    def my_reports(self, owner: str) -> dict:
+        """「我的回報」：這個回報者的回報，新的在前；unread 是有沒讀的開發者訊息或狀態變更的回報數。"""
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT s.code, s.status, s.created_at, s.note, s.character, s.map_name, s.fixed_in, {self._UNREAD_USER},"
+                " (SELECT COUNT(*) FROM report_messages m WHERE m.code = s.code)"
+                " FROM snapshots s WHERE s.kind = 'report' AND s.reporter = ? ORDER BY s.created_at DESC LIMIT ?",
+                (owner, REPORT_MINE)).fetchall()
+        reports = [{"code": c, "status": st, "at": at, "note": note, "character": ch, "mapName": mp or "",
+                    "fixedIn": fx, "unread": bool(un), "messages": n}
+                   for c, st, at, note, ch, mp, fx, un, n in rows]
+        return {"reports": reports, "unread": sum(r["unread"] for r in reports)}
+
+    def report_thread(self, code: str, owner: str | None = None, *, admin: bool = False) -> dict | None:
+        """一則回報的內容與整段對話，順便記成看過了。owner 給了就只找這個回報者的（使用者端）；
+        admin 是開發者打開的，另外帶狀態、log 與所有檔名。找不到回 None。"""
+        with self._lock:
+            row = self._report(code, owner)
+            if row is None:
+                return None
+            code, reporter, files, note, character, map_name, version, status, fixed_in, created_at = row
+            messages = self._messages(code)
+            last = messages[-1]["id"] if messages else 0
+            column = "admin_seen" if admin else "user_seen"
+            seen = self._db.execute(f"SELECT {column} FROM snapshots WHERE code = ?", (code,)).fetchone()[0]
+            self._db.execute(f"UPDATE snapshots SET {column} = MAX({column}, ?) WHERE code = ?", (last, code))
+            self._db.commit()
+        names = files.split(",") if files else []
+        out = {"code": code, "status": status, "at": created_at, "note": note, "character": character,
+               "mapName": map_name or "", "version": version, "fixedIn": fixed_in, "messages": messages,
+               "seen": seen,     # 打開前看到第幾則：比它新的、對方寫的是這次才看到的
+               "files": [n for n in names if REPORT_USER_FILE.match(n)]}
+        if admin:
+            out["files"] = names
+            out["reporter"] = reporter
+            folder = self.snap_dir / code if self.snap_dir is not None else None
+            for key, name in (("state", "state.json"), ("text", "report.txt")):
+                try:
+                    out[key] = (folder / name).read_text(encoding="utf-8") if folder else ""
+                except OSError:
+                    out[key] = ""
+        return out
+
+    def add_message(self, code: str, author: str, body: str, images: list[bytes], ip: str,
+                    owner: str | None = None, now_ms: int | None = None) -> dict | None:
+        """回報底下加一則對話（author 是 user 或 dev），圖寫進那則回報的資料夾。owner 給了就要是這個回報者的回報，
+        不是回 None。寫的人自己那邊算看過了（不會因為自己的訊息亮紅點）。"""
+        if self.snap_dir is None:
+            raise Full("沒有放回報的地方")
+        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        with self._lock:
+            row = self._report(code, owner)
+            if row is None:
+                return None
+            if author == "user":
+                daily = self._db.execute(
+                    "SELECT COUNT(*) FROM report_messages m JOIN snapshots s ON s.code = m.code"
+                    " WHERE s.reporter = ? AND m.author = 'user' AND m.created_at > ?",
+                    (row[1], now_ms - DAY_MS)).fetchone()[0]
+                if daily >= MESSAGE_DAILY:
+                    raise Busy("今天補充的已經夠多了，明天再來")
+            if images:
+                self._check_room()
+                if shutil.disk_usage(self.snap_dir).free < self.min_free:
+                    raise Full("磁碟空間不足")
+            cur = self._db.execute(
+                "INSERT INTO report_messages (code, author, body, ip, created_at) VALUES (?, ?, ?, ?, ?)",
+                (code, author, body, ip, now_ms))
+            message_id = cur.lastrowid
+            names = [f"m{message_id}-{i}.jpg" for i in range(1, len(images) + 1)]
+            if images:
+                folder = self.snap_dir / code
+                folder.mkdir(parents=True, exist_ok=True)
+                for name, data in zip(names, images):
+                    (folder / name).write_bytes(data)
+                self._db.execute("UPDATE report_messages SET files = ? WHERE id = ?", (",".join(names), message_id))
+                self._db.execute("UPDATE snapshots SET bytes = bytes + ? WHERE code = ?",
+                                 (sum(len(d) for d in images), code))
+            column = "user_seen" if author == "user" else "admin_seen"
+            self._db.execute(f"UPDATE snapshots SET {column} = MAX({column}, ?) WHERE code = ?", (message_id, code))
+            self._db.commit()
+        return {"id": message_id, "author": author, "body": body, "files": names, "at": now_ms}
+
+    def set_report_status(self, code: str, status: str, fixed_in: str = "", now_ms: int | None = None) -> dict | None:
+        """開發者改回報的狀態；對話裡留一則系統訊息（使用者那邊會亮紅點）。處理完畢可以帶修正的版本。
+        狀態跟版本都沒變就不留訊息。找不到回 None，回傳那則系統訊息（沒變是 {}）。"""
+        if status not in REPORT_STATUSES:
+            raise Invalid("status 不對")
+        if fixed_in and (status != "done" or not FIXED_IN.match(fixed_in)):
+            raise Invalid("修正版本要是像 0.59.5 的版本號，而且只有處理完畢才填")
+        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        with self._lock:
+            row = self._report(code, None)
+            if row is None:
+                return None
+            if (row[7], row[8]) == (status, fixed_in):
+                return {}
+            body = f"狀態改成「{REPORT_STATUSES[status]}」"
+            if fixed_in:
+                body += f"：已在 v{fixed_in} 修正，重新整理網頁就會生效"
+            self._db.execute("UPDATE snapshots SET status = ?, fixed_in = ? WHERE code = ?", (status, fixed_in, code))
+            cur = self._db.execute(
+                "INSERT INTO report_messages (code, author, body, created_at) VALUES (?, 'system', ?, ?)",
+                (code, body, now_ms))
+            self._db.execute("UPDATE snapshots SET admin_seen = MAX(admin_seen, ?) WHERE code = ?", (cur.lastrowid, code))
+            self._db.commit()
+        return {"id": cur.lastrowid, "author": "system", "body": body, "files": [], "at": now_ms}
+
+    def report_file(self, code: str, name: str, owner: str | None = None) -> bytes | None:
+        """回報資料夾裡的一個檔。owner 給了（使用者端）就只給這個回報者的、而且只給畫面與圖。"""
+        if self.snap_dir is None or (owner is not None and not REPORT_USER_FILE.match(name)):
+            return None
+        with self._lock:
+            row = self._report(code, owner)
+            if row is None:
+                return None
+            allowed = set(row[2].split(",")) if row[2] else set()
+            for (files,) in self._db.execute("SELECT files FROM report_messages WHERE code = ? AND files <> ''", (code,)):
+                allowed.update(files.split(","))
+        if name not in allowed:
+            return None
+        try:
+            return (self.snap_dir / code / name).read_bytes()
+        except OSError:
+            return None
+
+    def admin_reports(self, status: str = "") -> dict:
+        """後臺的回報列表：沒看過的排前面，再照時間新的在前；unread 是有沒看過東西的回報數。"""
+        where = " AND s.status = ?" if status else ""
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT s.code, s.status, s.created_at, s.note, s.character, s.map_name, s.version, s.fixed_in,"
+                f" s.reporter, {self._UNREAD_ADMIN} AS unread,"
+                " (SELECT COUNT(*) FROM report_messages m WHERE m.code = s.code),"
+                " (SELECT MAX(created_at) FROM report_messages m WHERE m.code = s.code)"
+                f" FROM snapshots s WHERE s.kind = 'report'{where} ORDER BY unread DESC, s.created_at DESC",
+                (status,) if status else ()).fetchall()
+            unread = self._db.execute(
+                f"SELECT COUNT(*) FROM snapshots s WHERE s.kind = 'report' AND {self._UNREAD_ADMIN}").fetchone()[0]
+        return {"unread": unread, "rows": [
+            {"code": c, "status": st, "at": at, "note": note, "character": ch, "mapName": mp or "", "version": v,
+             "fixedIn": fx, "reporter": rp, "unread": bool(un), "messages": n, "lastAt": last}
+            for c, st, at, note, ch, mp, v, fx, rp, un, n, last in rows]}
+
+    def admin_unread(self) -> int:
+        with self._lock:
+            return self._db.execute(
+                f"SELECT COUNT(*) FROM snapshots s WHERE s.kind = 'report' AND {self._UNREAD_ADMIN}").fetchone()[0]
 
     # ------------------------------------------------------------ 後臺
     def set_admin(self, username: str, password: str, now_ms: int | None = None) -> None:
@@ -1268,9 +1523,33 @@ def discord_message(code: str, snap: dict, state: dict) -> tuple[dict, list[tupl
     return payload, files
 
 
+def discord_reply_message(code: str, body: str, images: list[bytes]) -> tuple[dict, list[tuple[str, bytes, str]]]:
+    """回報者在回報底下補充的一則訊息要送給 Discord 的內容。"""
+    lines = [f"**回報 #{code} 的補充**"] + ["> " + line for line in (body or "（只有圖）").splitlines()]
+    content = "\n".join(lines)
+    if len(content) > 1900:
+        content = content[:1900] + "…"
+    files = [(f"reply-{i}.jpg", data, "image/jpeg") for i, data in enumerate(images, 1)]
+    payload = {
+        "content": content,
+        "allowed_mentions": {"parse": []},
+        "attachments": [{"id": i, "filename": name} for i, (name, _, _) in enumerate(files)],
+    }
+    return payload, files
+
+
+def relay_reply_to_discord(url: str, code: str, body: str, images: list[bytes]) -> None:
+    payload, files = discord_reply_message(code, body, images)
+    _post_discord(url, code, payload, files)
+
+
 def relay_to_discord(url: str, code: str, snap: dict, state: dict) -> None:
     """在背景執行緒裡送；失敗只寫一行 log（回報已經存在主機上了）。"""
     payload, files = discord_message(code, snap, state)
+    _post_discord(url, code, payload, files)
+
+
+def _post_discord(url: str, code: str, payload: dict, files: list[tuple[str, bytes, str]]) -> None:
     body, ctype = _multipart(payload, files)
     request = urllib.request.Request(url, data=body, method="POST", headers={
         "Content-Type": ctype, "User-Agent": "PrisonDiary-backend (https://github.com/andy971029/PrisonDiary, 1)",
@@ -1378,6 +1657,35 @@ td.list{white-space:normal;min-width:160px;max-width:420px}
 #noticeForm textarea{min-height:110px;resize:vertical;line-height:1.6}
 #noticeForm .bar span.err{color:var(--bad)}
 td.body{white-space:pre-wrap;min-width:240px;max-width:560px}
+nav button{position:relative}
+.badge{display:inline-block;min-width:18px;height:18px;padding:0 5px;margin-left:6px;border-radius:9px;background:#dc2626;color:#fff;font:700 11px/18px system-ui;text-align:center;vertical-align:1px}
+tr.unread td{font-weight:600}
+tr.unread td:first-child{box-shadow:inset 3px 0 0 #dc2626}
+tr.click{cursor:pointer}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#dc2626}
+.st{display:inline-block;padding:0 8px;border-radius:999px;font-size:12px;border:1px solid var(--line)}
+.st.sent{color:var(--mute)}.st.working{color:#b45309;border-color:#f59e0b}.st.done{color:#15803d;border-color:#22c55e}
+td.clip{max-width:380px;overflow:hidden;text-overflow:ellipsis}
+.detail{padding:14px 16px;display:grid;gap:14px;align-content:start}
+.detail h2{font-size:16px;margin:0}
+.detail .meta{display:flex;gap:14px;flex-wrap:wrap;color:var(--mute)}
+.detail .note{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.pics{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start}
+.pics a{display:block;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--bg)}
+.pics img{display:block;max-height:160px;max-width:280px}
+.pics.small img{max-height:60px;image-rendering:pixelated}
+details pre{white-space:pre-wrap;word-break:break-all;max-height:360px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:6px 0 0}
+.thread{display:grid;gap:8px}
+.msg{max-width:min(620px,90%);border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg)}
+.msg.dev{justify-self:end;background:var(--hover);border-color:var(--accent)}
+.msg.system{justify-self:center;background:none;border:0;color:var(--mute);font-size:12px;padding:0}
+.msg .who{font-size:12px;color:var(--mute);margin-bottom:2px}
+.msg .text{white-space:pre-wrap}
+.msg .pics{margin-top:6px}
+.msg.new{box-shadow:0 0 0 2px #dc2626}
+#rForm{display:grid;gap:8px}
+#rForm textarea{min-height:70px;resize:vertical}
+.err{color:var(--bad)}
 </style>
 </head>
 <body>
@@ -1396,6 +1704,7 @@ td.body{white-space:pre-wrap;min-width:240px;max-width:560px}
     <button data-tab="character">角色</button>
     <button data-tab="ip">IP</button>
     <button data-tab="notices">公告</button>
+    <button data-tab="reports">回報<b class="badge hidden" id="rBadge"></b></button>
   </nav>
   <span class="spacer"></span>
   <button id="logout">登出</button>
@@ -1418,6 +1727,17 @@ td.body{white-space:pre-wrap;min-width:240px;max-width:560px}
     <input id="pq" type="search" placeholder="篩選">
     <span class="spacer"></span>
     <span class="info" id="pcount"></span>
+  </div>
+  <div class="bar hidden" id="reportBar">
+    <button id="rBack" class="hidden">← 回列表</button>
+    <select id="rStatus">
+      <option value="">全部狀態</option>
+      <option value="sent">已送出</option>
+      <option value="working">處理中</option>
+      <option value="done">處理完畢</option>
+    </select>
+    <span class="spacer"></span>
+    <span class="info" id="rcount"></span>
   </div>
   <form id="noticeForm" class="hidden">
     <input id="nTitle" maxlength="60" placeholder="標題" required>
@@ -1490,6 +1810,7 @@ function showApp() {
   $("#login").classList.add("hidden");
   $("#top").classList.remove("hidden"); $("#app").classList.remove("hidden");
   load();
+  refreshUnread();
 }
 
 $("#login").addEventListener("submit", async (e) => {
@@ -1510,7 +1831,9 @@ function switchTab(tab) {
   state.tab = tab;
   for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.tab === tab);
   $("#recordBar").classList.toggle("hidden", tab !== "records");
-  $("#peopleBar").classList.toggle("hidden", tab === "records" || tab === "notices");
+  $("#peopleBar").classList.toggle("hidden", tab === "records" || tab === "notices" || tab === "reports");
+  $("#reportBar").classList.toggle("hidden", tab !== "reports");
+  state.report = null;
   $("#noticeForm").classList.toggle("hidden", tab !== "notices");
   $("#pq").value = "";
   load();
@@ -1550,6 +1873,17 @@ async function load() {
       const data = await api("/admin/api/notices");
       if (mine !== seq) return;
       renderNotices(data.rows);
+    } else if (state.tab === "reports") {
+      if (state.report) {
+        const data = await api("/admin/api/reports/" + state.report);
+        if (mine !== seq) return;
+        renderReport(data);
+      } else {
+        const data = await api("/admin/api/reports" + (state.rStatus ? "?status=" + state.rStatus : ""));
+        if (mine !== seq) return;
+        renderReports(data);
+      }
+      refreshUnread();
     } else {
       const data = await api("/admin/api/people?by=" + state.tab);
       if (mine !== seq) return;
@@ -1664,6 +1998,139 @@ function renderNotices(rows) {
           if (confirm(`刪掉「${n.title}」？`)) noticeAction(() => postJson(`/admin/api/notices/${n.id}/delete`));
         } }, "刪除"))],
     ])));
+}
+
+// ---------------------------------------------------------------- 回報
+const STATUS = { sent: "已送出", working: "處理中", done: "處理完畢" };
+const fileUrl = (code, name) => `/admin/api/reports/${code}/files/${encodeURIComponent(name)}`;
+function statusTag(s) { return el("span", { class: "st " + s }, STATUS[s] || s); }
+function summary(r) {
+  return r.note ? r.note.replace(/\s+/g, " ") : `（沒有描述）${r.character || "--"}｜${r.mapName || "--"}`;
+}
+
+async function refreshUnread() {
+  try {
+    const n = (await api("/admin/api/unread")).reports;
+    const b = $("#rBadge");
+    b.textContent = n > 99 ? "99+" : String(n);
+    b.classList.toggle("hidden", !n);
+  } catch (_) { /* 沒登入或連不上就不顯示 */ }
+}
+setInterval(() => { if (!$("#top").classList.contains("hidden")) refreshUnread(); }, 60000);
+
+$("#rStatus").addEventListener("change", () => { state.rStatus = $("#rStatus").value; load(); });
+$("#rBack").addEventListener("click", () => { state.report = null; load(); });
+
+function renderReports(data) {
+  $("#rBack").classList.add("hidden"); $("#rStatus").classList.remove("hidden");
+  $("#rcount").textContent = `${data.rows.length} 則${data.unread ? `，${data.unread} 則有新東西` : ""}`;
+  if (!data.rows.length) { $("#wrap").replaceChildren(el("div", { class: "empty" }, "沒有回報")); return; }
+  const t = el("table", {}, el("thead", {}, el("tr", {},
+    ...["", "狀態", "回報時間", "編號", "角色", "地圖", "內容", "對話", "最後訊息", "版本"].map((h) => el("th", {}, h)))));
+  const body = el("tbody");
+  for (const r of data.rows) {
+    body.append(el("tr", { class: "click" + (r.unread ? " unread" : ""), title: "打開這則回報",
+      onclick: () => { state.report = r.code; load(); } },
+      el("td", {}, r.unread ? el("span", { class: "dot", title: "有沒看過的東西" }) : ""),
+      el("td", {}, statusTag(r.status)), el("td", {}, when(r.at)), el("td", { class: "mono" }, "#" + r.code),
+      el("td", {}, r.character || "—"), el("td", {}, r.mapName || "—"),
+      el("td", { class: "clip" + (r.note ? "" : " mute"), title: r.note || "" }, summary(r)),
+      el("td", { class: "num" }, r.messages || ""), el("td", {}, when(r.lastAt)), el("td", { class: "mute" }, r.version)));
+  }
+  t.append(body);
+  $("#wrap").replaceChildren(t);
+  $("#wrap").scrollTop = 0;
+}
+
+function pics(code, names, small) {
+  if (!names.length) return null;
+  return el("div", { class: "pics" + (small ? " small" : "") }, ...names.map((n) =>
+    el("a", { href: fileUrl(code, n), target: "_blank", rel: "noopener", title: n }, el("img", { src: fileUrl(code, n), alt: n, loading: "lazy" }))));
+}
+
+// 圖片轉成 JPEG：最長邊 2560，太大就降品質再縮小（跟網頁附圖同一套）
+async function toJpeg(file) {
+  const bmp = await createImageBitmap(file);
+  const cvs = document.createElement("canvas");
+  let scale = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
+  for (let round = 0; ; round++) {
+    cvs.width = Math.max(1, Math.round(bmp.width * scale));
+    cvs.height = Math.max(1, Math.round(bmp.height * scale));
+    const g = cvs.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, cvs.width, cvs.height); g.drawImage(bmp, 0, 0, cvs.width, cvs.height);
+    for (const q of [0.88, 0.75]) {
+      const url = cvs.toDataURL("image/jpeg", q);
+      if (url.length * 0.75 <= 1024 * 1024 || round >= 8) { bmp.close(); return url; }
+    }
+    scale *= 0.75;
+  }
+}
+
+function renderReport(r) {
+  $("#rBack").classList.remove("hidden"); $("#rStatus").classList.add("hidden");
+  $("#rcount").textContent = "";
+  const user = r.files.filter((n) => /^(frame|attach-\d)\.jpg$/.test(n));
+  const crops = r.files.filter((n) => /\.(png|jpg)$/.test(n) && !/^(frame|attach-\d|m\d+-\d)\.jpg$/.test(n));
+  const sel = el("select", {}, ...Object.entries(STATUS).map(([k, v]) => {
+    const o = el("option", { value: k }, v); if (k === r.status) o.selected = true; return o; }));
+  const fixed = el("input", { placeholder: "修正版本，例如 0.59.5（處理完畢才填）", size: "30" });
+  fixed.value = r.fixedIn || "";
+  const sErr = el("span", { class: "err" });
+  const syncFixed = () => { fixed.disabled = sel.value !== "done"; };
+  sel.addEventListener("change", syncFixed); syncFixed();
+  const save = el("button", { class: "primary", type: "button", onclick: async () => {
+    sErr.textContent = ""; save.disabled = true;
+    try { await postJson(`/admin/api/reports/${r.code}/status`, { status: sel.value, fixedIn: sel.value === "done" ? fixed.value : "" }); load(); }
+    catch (err) { if (err.message !== "login") sErr.textContent = err.message; }
+    finally { save.disabled = false; }
+  } }, "更新狀態");
+
+  const thread = el("div", { class: "thread" });
+  if (!r.messages.length) thread.append(el("div", { class: "mute" }, "還沒有對話"));
+  for (const m of r.messages) {
+    const who = { user: "回報者", dev: "開發者（我）", system: "" }[m.author];
+    thread.append(el("div", { class: "msg " + m.author + (m.author === "user" && m.id > r.seen ? " new" : "") },
+      m.author === "system" ? null : el("div", { class: "who" }, `${who}・${when(m.at)}`),
+      m.body ? el("div", { class: "text" }, m.author === "system" ? `${m.body}（${when(m.at)}）` : m.body) : null,
+      pics(r.code, m.files)));
+  }
+
+  let images = [];
+  const text = el("textarea", { maxlength: "1000", placeholder: "回覆回報者（最多 1000 字）" });
+  const file = el("input", { type: "file", accept: "image/*", multiple: "" });
+  const rErr = el("span", { class: "err" });
+  const send = el("button", { class: "primary", type: "submit" }, "送出回覆");
+  file.addEventListener("change", async () => {
+    rErr.textContent = "";
+    const list = [...file.files].slice(0, 3);
+    if (file.files.length > 3) rErr.textContent = "最多 3 張，多的沒有加進來";
+    send.disabled = true;
+    try { images = await Promise.all(list.map(toJpeg)); } catch (_) { rErr.textContent = "有圖讀不到"; images = []; }
+    finally { send.disabled = false; }
+  });
+  const form = el("form", { id: "rForm" }, text, el("div", { class: "bar" }, file, send, rErr));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    rErr.textContent = ""; send.disabled = true;
+    try {
+      await postJson(`/admin/api/reports/${r.code}/reply`, { body: text.value, attachments: images.length ? images : undefined });
+      load();
+    } catch (err) { if (err.message !== "login") rErr.textContent = err.message; send.disabled = false; }
+  });
+
+  $("#wrap").replaceChildren(el("div", { class: "detail" },
+    el("h2", {}, `回報 #${r.code}`),
+    el("div", { class: "meta" }, statusTag(r.status), el("span", {}, when(r.at)), el("span", {}, `v${r.version}`),
+      el("span", {}, `${r.character || "--"}｜${r.mapName || "--"}`),
+      el("span", { class: "mono", title: r.reporter }, r.reporter.startsWith("ip:") ? r.reporter : "使用者 " + r.reporter.slice(0, 10))),
+    el("div", { class: "note" + (r.note ? "" : " mute") }, r.note || "（沒有描述）"),
+    pics(r.code, user),
+    crops.length ? el("div", {}, el("div", { class: "mute" }, "辨識裁切圖"), pics(r.code, crops, true)) : null,
+    el("details", {}, el("summary", {}, "引擎狀態（state.json）"), el("pre", { class: "mono" }, r.state || "（沒有）")),
+    el("details", {}, el("summary", {}, "描述與 log（report.txt）"), el("pre", { class: "mono" }, r.text || "（沒有）")),
+    el("div", { class: "bar" }, el("b", {}, "狀態"), sel, fixed, save, sErr),
+    el("b", {}, "對話"), thread, form));
+  $("#wrap").scrollTop = 0;
 }
 
 api("/admin/api/me").then(showApp, (err) => { if (err.message !== "login") showLogin(); });
@@ -1823,11 +2290,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path not in ("/api/records", "/api/records/delete", "/api/records/rename", "/api/key/merge",
                         "/api/looks", "/api/looks/mine",
-                        "/api/glyphs", "/api/snapshots", "/api/reports"):
+                        "/api/glyphs", "/api/snapshots", "/api/reports", "/api/reports/mine",
+                        "/api/reports/thread", "/api/reports/reply", "/api/reports/file"):
             self._drain(MAX_BODY)
             self._error(404, "沒有這個路徑")
             return
-        limit = {"/api/snapshots": MAX_SNAP_BODY, "/api/reports": MAX_REPORT_BODY}.get(path, MAX_BODY)
+        limit = {"/api/snapshots": MAX_SNAP_BODY, "/api/reports": MAX_REPORT_BODY,
+                 "/api/reports/reply": MAX_MESSAGE_BODY}.get(path, MAX_BODY)
         try:
             length = int(self.headers.get("Content-Length") or "")
         except ValueError:
@@ -1899,6 +2368,8 @@ class Handler(BaseHTTPRequestHandler):
             if url:
                 threading.Thread(target=relay_to_discord, args=(url, code, snap, data["state"]), daemon=True).start()
             self._json(200, {"code": code, "relayed": bool(url)})
+        elif path.startswith("/api/reports/"):
+            self._my_report(path, data, owner, ip)
         elif path == "/api/records/rename":
             try:
                 sources, target = validate_rename(data)
@@ -1936,6 +2407,50 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True})
 
+    def _my_report(self, path: str, data: dict, owner: str, ip: str) -> None:
+        """「我的回報」：列表、打開一則（記成看過）、補充說明、拿畫面與圖。只看得到這把金鑰送的回報。"""
+        if path == "/api/reports/mine":
+            self._json(200, self.store.my_reports(owner))
+            return
+        code = data.get("code")
+        if not isinstance(code, str) or not REPORT_CODE.match(code):
+            self._error(400, "code 格式不對")
+            return
+        if path == "/api/reports/thread":
+            thread = self.store.report_thread(code, owner)
+            if thread is None:
+                self._error(404, "沒有這則回報")
+                return
+            self._json(200, thread)
+        elif path == "/api/reports/file":
+            name = data.get("name")
+            blob = self.store.report_file(code, name, owner) if isinstance(name, str) else None
+            if blob is None:
+                self._error(404, "沒有這個檔案")
+                return
+            self._send(200, blob, "image/jpeg")
+        else:
+            try:
+                body, images = validate_message(data)
+            except Invalid as err:
+                self._error(400, str(err))
+                return
+            try:
+                message = self.store.add_message(code, "user", body, images, ip, owner=owner)
+            except Busy as err:
+                self._error(429, str(err))
+                return
+            except Full as err:
+                self._error(507, str(err))
+                return
+            if message is None:
+                self._error(404, "沒有這則回報")
+                return
+            url = self.discord()
+            if url:
+                threading.Thread(target=relay_reply_to_discord, args=(url, code, body, images), daemon=True).start()
+            self._json(200, {"message": message})
+
     # ------------------------------------------------------------ 後臺
     def _admin_token(self) -> str | None:
         raw = self.headers.get("Cookie")
@@ -1956,6 +2471,7 @@ class Handler(BaseHTTPRequestHandler):
         body = ADMIN_PAGE.replace("{{nonce}}", nonce).encode("utf-8")
         self._send(200, body, "text/html; charset=utf-8", headers={
             "Content-Security-Policy": f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}';"
+                                       " img-src 'self' blob:;"
                                        " connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
             "X-Frame-Options": "DENY",
             "X-Content-Type-Options": "nosniff",
@@ -1996,12 +2512,40 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"by": by, "rows": self.store.admin_people(by)})
         elif url.path == "/admin/api/notices":
             self._json(200, {"rows": self.store.notices(everything=True)})
+        elif url.path == "/admin/api/unread":
+            self._json(200, {"reports": self.store.admin_unread()})
+        elif url.path == "/admin/api/reports":
+            status = arg("status")
+            if status and status not in REPORT_STATUSES:
+                self._error(400, "status 不對")
+                return
+            self._json(200, self.store.admin_reports(status))
+        elif (match := REPORT_ADMIN_PATH.match(url.path)) and (match.group(2), bool(match.group(3))) in (
+                (None, False), ("files", True)):
+            code, file = match.group(1), match.group(3)
+            if file is None:
+                thread = self.store.report_thread(code, admin=True)
+                if thread is None:
+                    self._error(404, "沒有這則回報")
+                    return
+                self._json(200, thread)
+                return
+            blob = self.store.report_file(code, file)
+            if blob is None:
+                self._error(404, "沒有這個檔案")
+                return
+            ctype = {"jpg": "image/jpeg", "png": "image/png", "json": "application/json; charset=utf-8",
+                     "txt": "text/plain; charset=utf-8"}.get(file.rsplit(".", 1)[-1], "application/octet-stream")
+            self._send(200, blob, ctype)
         else:
             self._error(404, "沒有這個路徑")
 
     def _admin_post(self, path: str, ip: str) -> None:
         notice = NOTICE_PATH.match(path)
-        if path not in ("/admin/api/login", "/admin/api/logout") and not notice:
+        report = REPORT_ADMIN_PATH.match(path)
+        if report and (report.group(2) not in ("status", "reply") or report.group(3)):
+            report = None
+        if path not in ("/admin/api/login", "/admin/api/logout") and not notice and not report:
             self._drain(MAX_BODY)
             self._error(404, "沒有這個路徑")
             return
@@ -2010,13 +2554,21 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             self._error(411, "要有 Content-Length")
             return
-        if not 0 <= length <= ADMIN_MAX_BODY:
-            self._drain(MAX_BODY)
+        cap = MAX_MESSAGE_BODY if report and report.group(2) == "reply" else ADMIN_MAX_BODY
+        if not 0 <= length <= cap:
+            self._drain(MAX_MESSAGE_BODY)
             self._error(413, "內容太大")
+            return
+        if report and not self.admin.valid(self._admin_token()):
+            self._drain(cap)
+            self._error(401, "要先登入")
             return
         raw = self.rfile.read(length) if length else b""
         if notice:
             self._admin_notice(notice, raw)
+            return
+        if report:
+            self._admin_report(report.group(1), report.group(2), raw, ip)
             return
         if path == "/admin/api/logout":
             self.admin.close(self._admin_token())
@@ -2041,6 +2593,36 @@ class Handler(BaseHTTPRequestHandler):
             return
         token = self.admin.open()
         self._send(200, b'{"ok":true}', headers=self._admin_cookie(token, ADMIN_SESSION_SEC))
+
+    def _admin_report(self, code: str, action: str, raw: bytes, ip: str) -> None:
+        """開發者改一則回報的狀態，或在底下回覆。"""
+        try:
+            data = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            self._error(400, "不是合法的 JSON")
+            return
+        if not isinstance(data, dict):
+            self._error(400, "內容要是一個物件")
+            return
+        try:
+            if action == "status":
+                fixed_in = data.get("fixedIn") or ""
+                if not isinstance(fixed_in, str):
+                    raise Invalid("fixedIn 要是文字")
+                message = self.store.set_report_status(code, data.get("status"), fixed_in.strip().lstrip("vV"))
+            else:
+                body, images = validate_message(data)
+                message = self.store.add_message(code, "dev", body, images, ip)
+        except Invalid as err:
+            self._error(400, str(err))
+            return
+        except Full as err:
+            self._error(507, str(err))
+            return
+        if message is None:
+            self._error(404, "沒有這則回報")
+            return
+        self._json(200, {"message": message or None})
 
     def _admin_notice(self, match: re.Match, raw: bytes) -> None:
         if not self.admin.valid(self._admin_token()):
@@ -2080,6 +2662,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 NOTICE_PATH = re.compile(r"/admin/api/notices(?:/([0-9]{1,9})(/delete)?)?\Z")
+REPORT_ADMIN_PATH = re.compile(r"/admin/api/reports/([A-HJ-NP-Z2-9]{6})(?:/(status|reply|files)(?:/([A-Za-z0-9._-]{1,40}))?)?\Z")
 
 
 class Server(ThreadingHTTPServer):

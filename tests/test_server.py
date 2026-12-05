@@ -1004,13 +1004,16 @@ class SnapshotsTest(unittest.TestCase):
         codes = [r[0] for r in self.rows()]
         self.assertEqual(codes, [kept_report, fresh])       # 30 天前的自動快照刪了，回報還在
         self.assertFalse((self.dir / "snapshots" / old).exists())
-        # 超過容量上限：從最舊的自動快照刪起，回報最後才刪
-        self.store.snap_max_bytes = self.store._db.execute(
-            "SELECT bytes FROM snapshots WHERE code = ?", (kept_report,)).fetchone()[0]
+        # 超過容量上限：從最舊的自動快照刪起；回報不算在容量裡，也一律不刪
+        self.store.snap_max_bytes = 1
         self.store.add_snapshot(report, "d", "::1", NOW + 1)
         rows = self.rows()
-        self.assertEqual([r[1] for r in rows], ["report"])
+        self.assertEqual([r[1] for r in rows], ["report", "report"])
         self.assertFalse((self.dir / "snapshots" / fresh).exists())
+        # 很久以前的回報也不刪
+        self.store.add_snapshot(report, "e", "::1", NOW - 3650 * app.DAY_MS)
+        self.store.add_snapshot(snap, "f", "::1", NOW + 2)
+        self.assertEqual(sum(r[1] == "report" for r in self.rows()), 3)
 
     def test_memory_store_without_folder_refuses(self):
         store = make_store()

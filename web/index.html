@@ -207,7 +207,7 @@
   .news-list section + section { margin-top: 4px; }
   .mark .ver { cursor: pointer; }
   .mark .ver:hover, .mark .ver:focus-visible { color: var(--ink); text-decoration: underline; outline: none; }
-  .report textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 12px; min-height: 96px; resize: vertical;
+  .report textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 12px; min-height: 52px; height: 60px; resize: vertical;
     font: 500 14px/1.6 var(--body); padding: 8px 10px; color: var(--ink); background: var(--ground);
     border: 1px solid var(--line); border-radius: 2px; }
   .report-pic { margin-top: 12px; border: 1px solid var(--line); background: var(--ground); max-height: 40vh; overflow: auto; }
@@ -229,6 +229,56 @@
   .report-pic img { display: block; width: 100%; height: auto; }
   .report .note { margin-top: 10px; }
   .report-code { font: 700 18px var(--mono); color: var(--accent); letter-spacing: .08em; }
+  /* 回報鈕右上角的紅圈：有狀態變更或沒讀的開發者訊息的回報數 */
+  #report { position: relative; }
+  #report .rbadge { position: absolute; top: -8px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
+    border-radius: 9px; background: var(--bad); color: var(--on-bad); font: 700 11px/18px var(--body); text-align: center; pointer-events: none; }
+  #report .rbadge[hidden] { display: none; }
+  dialog.report { max-height: 92vh; overflow: auto; }
+  /* 我的回報：一列一則，點了展開描述、圖與對話 */
+  .my-reports { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .my-reports[hidden] { display: none; }
+  .my-reports h3 { margin: 0 0 8px; font-size: 15px; }
+  .my-reports h3 small { margin-left: 6px; font: 500 12px var(--body); color: var(--muted); }
+  .mr-empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
+  .mr-item { border: 1px solid var(--line); border-radius: 2px; margin-bottom: 6px; background: var(--ground); }
+  .mr-item.unread { border-color: var(--bad); box-shadow: inset 3px 0 0 var(--bad); }
+  .mr-row { display: grid; grid-template-columns: auto auto auto minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%;
+    padding: 8px 10px; border: 0; background: none; color: var(--ink); font: 500 13px var(--body); text-align: left; cursor: pointer; }
+  .mr-row:hover, .mr-row:focus-visible { background: var(--surface); outline: none; }
+  .mr-item.unread .mr-row { font-weight: 700; }
+  .mr-st { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; white-space: nowrap; }
+  .mr-st.sent { color: var(--muted); }
+  .mr-st.working { color: var(--idle); border-color: var(--idle); }
+  .mr-st.done { color: var(--ok); border-color: var(--ok); }
+  .mr-item.unread .mr-st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
+  .mr-date { color: var(--muted); font: 500 12px var(--mono); white-space: nowrap; }
+  .mr-code { font: 700 12px var(--mono); color: var(--accent); white-space: nowrap; }
+  .mr-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mr-text.none { color: var(--muted); }
+  .mr-arrow { color: var(--muted); font-size: 11px; transition: transform .15s; }
+  .mr-item.open .mr-arrow { transform: rotate(90deg); }
+  .mr-body { padding: 4px 12px 12px; border-top: 1px solid var(--line); }
+  .mr-body[hidden] { display: none; }
+  .mr-meta { color: var(--muted); font-size: 12px; margin: 8px 0 6px; }
+  .mr-note { white-space: pre-wrap; line-height: 1.6; font-size: 14px; }
+  .mr-pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .mr-pics img { display: block; width: 72px; height: 72px; object-fit: cover; border: 1px solid var(--line); background: var(--surface); cursor: zoom-in; }
+  .mr-thread { display: grid; gap: 8px; margin-top: 12px; }
+  .mr-msg { max-width: 88%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 14px; }
+  .mr-msg.user { justify-self: end; }
+  .mr-msg.dev { justify-self: start; border-color: var(--accent); }
+  .mr-msg.system { justify-self: center; max-width: 100%; border: 0; background: none; padding: 0; color: var(--muted); font-size: 12px; text-align: center; }
+  .mr-msg.new { box-shadow: 0 0 0 2px var(--bad); }
+  .mr-msg.system.new { box-shadow: none; color: var(--bad); font-weight: 700; }
+  .mr-msg .who { color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+  .mr-msg .text { white-space: pre-wrap; line-height: 1.6; }
+  .mr-reply { margin-top: 12px; }
+  .mr-reply textarea { margin-top: 0; min-height: 44px; height: 52px; }
+  .mr-reply .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .mr-reply .bar .grow { flex: 1; color: var(--muted); font-size: 12px; }
+  .mr-reply .bar button { padding: 5px 12px; font-size: 13px; }
+  .mr-reply .mr-pics img { cursor: pointer; }
   .ident button.fix { align-self: center; padding: 2px; margin-left: -4px; border: 0; background: none; color: var(--muted); cursor: pointer; }
   .ident button.fix:hover, .ident button.fix:focus-visible { color: var(--ink); }
   .ident button.fix .ic { margin: 0; width: 14px; height: 14px; }
@@ -1247,7 +1297,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.59.5</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.0</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1722,6 +1772,10 @@
     <button type="button" id="report-cancel" class="secondary">取消</button>
     <button type="button" id="report-send" class="go">送出</button>
   </div>
+  <section class="my-reports" id="my-reports" hidden>
+    <h3>我的回報<small id="my-reports-n"></small></h3>
+    <div id="mr-list"></div>
+  </section>
 </dialog>
 <dialog id="name-dlg" class="settings name-fix" aria-label="修正角色名字">
   <h2>修正角色名字</h2>
@@ -1764,6 +1818,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.60.0", "date": "2026-12-06", "notes": ["回報視窗下面多了「我的回報」：列出這個瀏覽器送過的回報與處理狀態（已送出、處理中、處理完畢），點一列可以看完整內容與開發者的回覆，也可以在裡面補充說明、附上圖片。", "開發者回覆或處理狀態有變時，「回報問題」鈕右上角會出現紅色數字，有新消息的回報也會特別標出來。", "回報的描述框預設改矮一點。"]},
   {"v": "0.59.5", "date": "2026-12-06", "notes": ["經驗值百分比的小數點偶爾認不出來時（例如從 60.70%、61.10% 起），不會再一直卡在「無法讀取」：百分比固定兩位小數，那一格照位置當成小數點，經驗值照常計算。"]},
   {"v": "0.59.4", "date": "2026-12-03", "notes": ["紙娃娃與伸展台的雙手劍、雙手斧、雙手棍、槍、矛、弩改成跟遊戲一樣用雙手拿著站（熱狗叉這類時裝武器以前是單手垂著）。", "圖層前後改照遊戲的順序：站著時手會握在武器握柄外面，不再被武器蓋住；手套、耳環、披風等跟手臂、頭的前後也跟遊戲一致。", "伸展台上偶爾少畫一件衣服（例如上衣沒穿上）的問題：讀圖失敗會自動重抓，也不會一直留著少一件的樣子。"]},
   {"v": "0.59.3", "date": "2026-12-03", "notes": ["主舞台的燈架下吊了一塊「屮皮炎派對屮」的匾額，放在最後面，聚光燈和角色都疊在它前面。"]},
@@ -2924,8 +2979,10 @@ function openReport() {
   $("report-send").hidden = false;
   $("report-send").disabled = false;
   $("report-cancel").textContent = "取消";
+  renderMyReports();
   dlg.showModal();
   $("report-note").focus();
+  refreshMyReports();
 }
 
 async function sendReport() {
@@ -2985,6 +3042,7 @@ async function sendReport() {
     $("report-cancel").textContent = "關閉";
     $("report-note").value = "";
     reportPack = null;
+    refreshMyReports();
   } catch (err) {
     status.textContent = `送不出去：${err.message}。稍後再試一次。`;
     btn.disabled = false;
@@ -3020,6 +3078,257 @@ $("report-dlg").addEventListener("paste", e => {
     e.preventDefault();
     addReportFiles(e.dataTransfer.files);
   });
+}
+
+// ---------------------------------------------------------------- 我的回報
+// 回報視窗下面列出這個瀏覽器送過的回報（後端用金鑰認：/api/reports/mine），每則有狀態（已送出、處理中、處理完畢，
+// 後兩個由開發者改）。點一列展開描述、圖與對話，可以補充說明、附圖。開發者回覆或改了狀態，回報鈕右上角亮紅圈
+// （以回報為單位），那幾列也特別標出來；展開那一列才算看過。開頁時問一次，之後每 5 分鐘、打開回報視窗時再問。
+// 後端還沒有這些路徑（舊版後端回 404）就整塊不顯示。
+const MY_REPORTS_POLL_MS = 5 * 60 * 1000;
+const REPORT_STATUS = { sent: "已送出", working: "處理中", done: "處理完畢" };
+const MSG_MAX = 1000;
+let myReports = null;              // null 是還沒抓到（或後端不支援）
+let myReportsOff = false;
+let myReportsBusy = false;
+const mrOpen = new Set();          // 展開中的回報代碼
+const mrThreads = new Map();       // 代碼 -> 打開時抓到的內容
+const mrPics = new Map();          // "代碼/檔名" -> blob URL
+const mrDraft = new Map();         // 代碼 -> { text, images: [{ url }] }，收起來再打開還在
+
+async function myReportCall(path, body, asBlob = false) {
+  const key = syncKey();
+  if (!key) throw new Error("這個瀏覽器存不了金鑰");
+  const res = await fetch(syncApi + path, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, ...body }),
+  });
+  if (!res.ok) {
+    let why = `HTTP ${res.status}`;
+    try { why = (await res.json()).error || why; } catch { /* 不是 JSON */ }
+    const err = new Error(why);
+    err.status = res.status;
+    throw err;
+  }
+  return asBlob ? res.blob() : res.json();
+}
+
+function setReportBadge() {
+  const btn = $("report");
+  let badge = btn.querySelector(".rbadge");
+  if (!badge) {
+    badge = document.createElement("b");
+    badge.className = "rbadge";
+    btn.append(badge);
+  }
+  const n = myReports ? myReports.filter(r => r.unread).length : 0;
+  badge.hidden = !n;
+  badge.textContent = n > 99 ? "99+" : String(n);
+  btn.title = n ? `回報問題（有 ${n} 則回報有新的回覆或狀態變更）` : "把目前的畫面、辨識結果與紀錄送給作者，回報辨識有問題";
+}
+
+async function refreshMyReports() {
+  if (!syncApi || myReportsOff || myReportsBusy || !syncKey()) return;
+  myReportsBusy = true;
+  try {
+    const out = await myReportCall("/api/reports/mine", {});
+    myReports = out.reports;
+    setReportBadge();
+    if ($("report-dlg").open) renderMyReports();
+  } catch (err) {
+    if (err.status === 404) { myReportsOff = true; $("my-reports").hidden = true; }
+  } finally {
+    myReportsBusy = false;
+  }
+}
+if (syncApi) {
+  setTimeout(refreshMyReports, 3000);
+  setInterval(refreshMyReports, MY_REPORTS_POLL_MS);
+  window.addEventListener("online", refreshMyReports);
+}
+
+const mrDate = ms => { const d = new Date(ms); return `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}`; };
+const mrTime = ms => { const d = new Date(ms); return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const mrSummary = r => r.note ? r.note.replace(/\s+/g, " ") : `（沒有描述）${r.character || "--"}｜${r.mapName || "--"}`;
+function mkEl(tag, cls, text) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text != null) el.textContent = text;
+  return el;
+}
+
+function renderMyReports() {
+  const box = $("my-reports");
+  if (myReportsOff || !myReports) { box.hidden = true; return; }
+  box.hidden = false;
+  const unread = myReports.filter(r => r.unread).length;
+  $("my-reports-n").textContent = myReports.length ? `${myReports.length} 則${unread ? `・${unread} 則有新消息` : ""}` : "";
+  const list = $("mr-list");
+  list.replaceChildren();
+  if (!myReports.length) {
+    list.append(mkEl("div", "mr-empty", "還沒有回報過。送出的回報會列在這裡，開發者回覆或處理好了也會在這裡看到。"));
+    return;
+  }
+  for (const r of myReports) list.append(renderMrItem(r));
+}
+
+function renderMrItem(r) {
+  const item = mkEl("div", "mr-item" + (r.unread ? " unread" : "") + (mrOpen.has(r.code) ? " open" : ""));
+  const row = mkEl("button", "mr-row");
+  row.type = "button";
+  row.setAttribute("aria-expanded", mrOpen.has(r.code) ? "true" : "false");
+  const text = mkEl("span", "mr-text" + (r.note ? "" : " none"), mrSummary(r));
+  text.title = r.note || "";
+  row.append(mkEl("span", "mr-st " + r.status, REPORT_STATUS[r.status] || r.status), mkEl("span", "mr-date", mrDate(r.at)),
+    mkEl("span", "mr-code", "#" + r.code), text, mkEl("span", "mr-arrow", "▶"));
+  row.addEventListener("click", () => toggleMr(r.code));
+  const body = mkEl("div", "mr-body");
+  body.hidden = !mrOpen.has(r.code);
+  if (mrOpen.has(r.code)) fillMrBody(body, r);
+  item.append(row, body);
+  return item;
+}
+
+async function toggleMr(code) {
+  if (mrOpen.has(code)) mrOpen.delete(code);
+  else {
+    mrOpen.add(code);
+    await loadMrThread(code);
+  }
+  renderMyReports();
+}
+
+async function loadMrThread(code) {
+  try {
+    const thread = await myReportCall("/api/reports/thread", { code });
+    mrThreads.set(code, thread);
+    const r = myReports?.find(x => x.code === code);
+    if (r) { r.unread = false; r.status = thread.status; r.messages = thread.messages.length; }
+    setReportBadge();
+  } catch (err) {
+    mrThreads.set(code, { error: err.message });
+  }
+}
+
+// 圖從後端拿（要帶金鑰，所以不能直接放網址），轉成 blob URL 留著
+async function mrPicUrl(code, name) {
+  const id = `${code}/${name}`;
+  if (!mrPics.has(id)) {
+    mrPics.set(id, myReportCall("/api/reports/file", { code, name }, true).then(b => URL.createObjectURL(b)));
+  }
+  return mrPics.get(id);
+}
+function mrPicStrip(code, names) {
+  const strip = mkEl("div", "mr-pics");
+  for (const name of names) {
+    const img = mkEl("img");
+    img.alt = name === "frame.jpg" ? "回報時的畫面" : "附的圖";
+    img.title = "點一下看大圖";
+    mrPicUrl(code, name).then(url => {
+      img.src = url;
+      img.addEventListener("click", () => window.open(url, "_blank", "noopener"));
+    }, () => img.remove());
+    strip.append(img);
+  }
+  return strip;
+}
+
+function fillMrBody(body, r) {
+  const thread = mrThreads.get(r.code);
+  if (!thread) { body.append(mkEl("p", "mr-meta", "載入中…")); return; }
+  if (thread.error) { body.append(mkEl("p", "mr-meta", `讀不到這則回報：${thread.error}`)); return; }
+  body.append(mkEl("div", "mr-meta", `v${thread.version}・${thread.character || "--"}｜${thread.mapName || "--"}・${mrTime(thread.at)} 送出`));
+  body.append(mkEl("div", "mr-note", thread.note || "（沒有描述）"));
+  const pics = thread.files.filter(n => /^(attach-\d|frame)\.jpg$/.test(n)).sort();
+  if (pics.length) body.append(mrPicStrip(r.code, pics));
+  const list = mkEl("div", "mr-thread");
+  for (const m of thread.messages) {
+    const fresh = m.author !== "user" && m.id > thread.seen;
+    const msg = mkEl("div", `mr-msg ${m.author}${fresh ? " new" : ""}`);
+    if (m.author === "system") msg.textContent = `${m.body}（${mrTime(m.at)}）`;
+    else {
+      msg.append(mkEl("div", "who", `${m.author === "dev" ? "開發者" : "我"}・${mrTime(m.at)}`));
+      if (m.body) msg.append(mkEl("div", "text", m.body));
+      if (m.files.length) msg.append(mrPicStrip(r.code, m.files));
+    }
+    list.append(msg);
+  }
+  if (thread.messages.length) body.append(list);
+  body.append(mrReplyForm(r.code));
+}
+
+function mrReplyForm(code) {
+  const draft = mrDraft.get(code) || { text: "", images: [] };
+  mrDraft.set(code, draft);
+  const form = mkEl("form", "mr-reply");
+  const text = mkEl("textarea");
+  text.maxLength = MSG_MAX;
+  text.placeholder = "補充說明，或回覆開發者的問題";
+  text.value = draft.text;
+  text.addEventListener("input", () => { draft.text = text.value; });
+  const pics = mkEl("div", "mr-pics");
+  const file = mkEl("input");
+  file.type = "file"; file.accept = "image/*"; file.multiple = true; file.hidden = true;
+  const add = mkEl("button", "secondary", "附加圖片");
+  add.type = "button";
+  const note = mkEl("span", "grow");
+  const send = mkEl("button", "go", "送出");
+  send.type = "submit";
+  const drawPics = () => {
+    pics.replaceChildren();
+    draft.images.forEach(item => {
+      if (!item.url) return;
+      const img = mkEl("img");
+      img.src = item.url; img.title = "點一下拿掉這張"; img.alt = "要附的圖";
+      img.addEventListener("click", () => { draft.images = draft.images.filter(x => x !== item); drawPics(); });
+      pics.append(img);
+    });
+    add.hidden = draft.images.length >= REPORT_ATTACH_MAX;
+    send.disabled = draft.images.some(x => !x.url);
+  };
+  const addFiles = files => {
+    const room = REPORT_ATTACH_MAX - draft.images.length;
+    const imgs = [...files].filter(f => f.type.startsWith("image/"));
+    note.textContent = imgs.length > room ? `最多附 ${REPORT_ATTACH_MAX} 張圖` : "";
+    for (const f of imgs.slice(0, Math.max(0, room))) {
+      const item = { url: null };
+      draft.images.push(item);
+      reportImage(f).then(url => { item.url = url; }, () => {
+        draft.images = draft.images.filter(x => x !== item);
+        note.textContent = "有一張圖讀不到";
+      }).finally(drawPics);
+    }
+    drawPics();
+  };
+  add.addEventListener("click", () => file.click());
+  file.addEventListener("change", () => { addFiles(file.files); file.value = ""; });
+  text.addEventListener("paste", e => {
+    const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith("image/"));
+    if (!files.length) return;
+    e.preventDefault();
+    e.stopPropagation();          // 不要讓回報視窗的貼圖也收一份
+    addFiles(files);
+  });
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const images = draft.images.map(x => x.url).filter(Boolean);
+    if (!text.value.trim() && !images.length) { note.textContent = "寫點什麼或附一張圖"; return; }
+    send.disabled = true;
+    note.textContent = "送出中…";
+    try {
+      await myReportCall("/api/reports/reply", { code, body: text.value, attachments: images.length ? images : undefined });
+      mrDraft.delete(code);
+      await loadMrThread(code);
+      renderMyReports();
+    } catch (err) {
+      note.textContent = `送不出去：${err.message}`;
+      send.disabled = false;
+    }
+  });
+  const bar = mkEl("div", "bar");
+  bar.append(add, note, send);
+  form.append(text, pics, file, bar);
+  drawPics();
+  return form;
 }
 
 // ---------------------------------------------------------------- 修正角色名字
@@ -7238,6 +7547,7 @@ $("set-save").addEventListener("click", () => {
 });
 setBtn("settings", "gear", "設定");
 setBtn("report", "flag", "回報問題");
+setReportBadge();
 
 // ---------------------------------------------------------------- 神聖祈禱倒數
 // 預設開著：Python 每格到畫面右上角找神聖祈禱的 buff 圖示、讀左下角的數字（vision/prayer.py），再把每格讀到的換算成結束時刻（core/prayer.py）。
