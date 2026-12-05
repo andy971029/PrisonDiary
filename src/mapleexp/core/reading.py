@@ -37,6 +37,36 @@ def _clean(raw: str) -> str:
     return text.strip()
 
 
+_PCT_WITH_UNKNOWN_DOT_RE = re.compile(r"\d{1,3}\?\d{2}%?")
+
+
+def repair_unresolved(raw: str) -> str | None:
+    """辨識層有字元認不出來（``?``）時，看能不能靠版面補回來；補不回來回 None。
+
+    經驗值是 ``絕對值[百分比]``，百分比固定兩位小數、不會超過 100%。括號裡那個
+    ``?`` 落在「整數一到三位、後面剛好兩位」的位置時，它只可能是小數點（``60?71%``
+    就是 60.71%）：小數點只有 2x2，抗鋸齒讓一角偏暗時常常比不上模板，但它的位置
+    不會錯。括號裡其他位置的 ``?`` 是認不出來的數字，百分比整個不要、絕對值照用
+    （追蹤只靠絕對值，百分比只是輔助）。括號外的 ``?`` 是絕對值本身少了一位，
+    不能猜。
+    """
+    text = raw or ""
+    bracket = _BRACKET_RE.search(text)
+    if bracket is None:
+        return None if "?" in text else text
+    outside = text[: bracket.start()] + text[bracket.end() :]
+    if "?" in outside:
+        return None
+    inside = bracket.group(1)
+    if "?" not in inside:
+        return text
+    if _PCT_WITH_UNKNOWN_DOT_RE.fullmatch(inside):
+        inside = inside.replace("?", ".")
+    else:
+        inside = ""
+    return text[: bracket.start()] + "[" + inside + "]" + text[bracket.end() :]
+
+
 def parse_exp_text(raw: str) -> tuple[int | None, float | None]:
     """把狀態列的經驗值字串解析成 (絕對經驗值, 百分比)。
 

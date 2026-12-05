@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from ..config import ReaderConfig, Roi
-from ..core.reading import StatusReading, parse_exp_text
+from ..core.reading import StatusReading, parse_exp_text, repair_unresolved
 from ..win32.capture import CaptureError, WindowCapturer
 from . import pngio
 from .preprocess import binarize
@@ -124,13 +124,18 @@ class StatusReader:
         wall = time.time()
 
         exp_read = self.read_roi(self.config.exp_roi, keep_images=self.debug_dir is not None)
+        text = exp_read.text
         if not exp_read.ok:
-            self._maybe_dump(exp_read)
-            return StatusReading.failed(
-                mono, wall, reason=exp_read.error or "經驗值辨識失敗", raw_exp=exp_read.text
-            )
+            # 認不出來的只有百分比裡的字（多半是小數點）時，絕對值還是完整的，照讀。
+            repaired = repair_unresolved(text) if exp_read.unresolved and text else None
+            if repaired is None:
+                self._maybe_dump(exp_read)
+                return StatusReading.failed(
+                    mono, wall, reason=exp_read.error or "經驗值辨識失敗", raw_exp=text
+                )
+            text = repaired
 
-        exp_abs, exp_pct = parse_exp_text(exp_read.text)
+        exp_abs, exp_pct = parse_exp_text(text)
         if exp_abs is None:
             self._maybe_dump(exp_read)
             return StatusReading.failed(
