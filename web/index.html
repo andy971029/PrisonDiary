@@ -1297,7 +1297,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.0</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.1</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1818,6 +1818,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.60.1", "date": "2026-12-06", "notes": ["按「停止並結算」或「重置」不再跳出確認視窗，這次的紀錄一律直接存進歷史紀錄（活躍不滿 10 分鐘的段照舊不記）。小浮窗上按停止、重置就直接完成，不用再回到網頁按確認。", "紀錄會連同 IP 上傳排行榜的說明搬到歷史紀錄底下。"]},
   {"v": "0.60.0", "date": "2026-12-06", "notes": ["回報視窗下面多了「我的回報」：列出這個瀏覽器送過的回報與處理狀態（已送出、處理中、處理完畢），點一列可以看完整內容與開發者的回覆，也可以在裡面補充說明、附上圖片。", "開發者回覆或處理狀態有變時，「回報問題」鈕右上角會出現紅色數字，有新消息的回報也會特別標出來。", "回報的描述框預設改矮一點。"]},
   {"v": "0.59.5", "date": "2026-12-06", "notes": ["經驗值百分比的小數點偶爾認不出來時（例如從 60.70%、61.10% 起），不會再一直卡在「無法讀取」：百分比固定兩位小數，那一格照位置當成小數點，經驗值照常計算。"]},
   {"v": "0.59.4", "date": "2026-12-03", "notes": ["紙娃娃與伸展台的雙手劍、雙手斧、雙手棍、槍、矛、弩改成跟遊戲一樣用雙手拿著站（熱狗叉這類時裝武器以前是單手垂著）。", "圖層前後改照遊戲的順序：站著時手會握在武器握柄外面，不再被武器蓋住；手套、耳環、披風等跟手臂、頭的前後也跟遊戲一致。", "伸展台上偶爾少畫一件衣服（例如上衣沒穿上）的問題：讀圖失敗會自動重抓，也不會一直留著少一件的樣子。"]},
@@ -1855,18 +1856,6 @@
   {"v": "0.48.1", "date": "2026-11-22", "notes": ["職業攻略改成每條轉職路線一頁，配點、裝備、練功地圖都有圖，點了會彈小卡。"]}
 ]
 </script>
-<dialog id="settle-dlg">
-  <h2>本次修練紀錄</h2>
-  <p>確認要把這次的紀錄存進歷史嗎？</p>
-  <p class="note" id="dlg-upload" hidden>儲存後，讀得到角色名字的紀錄（角色、職業、等級、地圖、時間、經驗）會連同你的 IP 自動上傳到排行榜；上傳後在這裡刪掉紀錄，排行榜上的不會跟著刪。女神組隊任務的地圖、讀不到地圖名稱、等級或職業的紀錄會上傳，但不算進排行榜。</p>
-  <div class="hist-wrap"><table class="hist"><thead><tr id="dlg-head"></tr></thead><tbody id="dlg-body"></tbody></table></div>
-  <p class="note" id="dlg-short" hidden></p>
-  <div class="btns">
-    <button id="dlg-cancel" class="secondary" hidden>取消</button>
-    <button id="dlg-no" class="secondary">不要儲存</button>
-    <button id="dlg-yes" class="go">儲存</button>
-  </div>
-</dialog>
 
 <script>
 // Pyodide 版本要跟 scripts/build_web.py 打包的 Python 原始碼相容（3.11+ 都可以）。
@@ -2157,21 +2146,21 @@ function haltStream() {
   setState("已停止");
 }
 
-// 結算後不管存不存都整個重置（暫存與統計歸零）。按鈕觸發的可以取消，取消就繼續分享；
-// 瀏覽器自己結束分享時串流已經沒了，只能直接結算。
+// 結算：可記錄的段一律存進歷史（不問、不能選不存），活躍不滿 10 分鐘的段丟掉。
+// 不跳確認視窗，小浮窗按停止、重置就直接完成，不用再回主頁按確認。
+function settle() {
+  const short = shortSegments();
+  if (short) log(`這次有 ${short} 段修練活躍不滿 10 分鐘，不記錄。`);
+  commitPending();
+}
+
+// 停止分享：結算後整個重置（暫存與統計歸零）。瀏覽器自己結束分享時也走這裡。
 function stopAndSettle(streamEnded = false) {
   if (!stream) return;
-  if (streamEnded === true) {
-    haltStream();
-    openSettle(false, () => { doReset(); log("分享已結束並結算。"); });
-    return;
-  }
-  openSettle(true, (choice) => {
-    if (choice === "cancel") return;
-    haltStream();
-    doReset();
-    log("分享已停止並結算。");
-  });
+  haltStream();
+  settle();
+  doReset();
+  log(streamEnded === true ? "分享已結束並結算。" : "分享已停止並結算。");
 }
 
 function togglePause() {
@@ -2209,8 +2198,10 @@ function doReset() {
   log("已重置，統計歸零。");
 }
 
-function askReset() {
-  openSettle(true, (choice) => { if (choice !== "cancel") doReset(); });
+// 重置：先結算再歸零，分享照舊繼續。
+function settleAndReset() {
+  settle();
+  doReset();
 }
 
 // ---------------------------------------------------------------- 每秒一格
@@ -2473,11 +2464,11 @@ function renderHistory() {
   const sent = records.filter((r) => r.sync === "ok").length;
   let where = "只存在這個瀏覽器";
   const off = records.filter((r) => r.sync === "ok" && r.offBoard).length;
-  if (uploadOn) where = `存在這個瀏覽器，另外自動上傳排行榜${waiting ? `（${waiting} 段待上傳）` : ""}${off ? `；其中 ${off} 段不算排行榜（女神組隊任務、沒讀到地圖、等級或職業）` : ""}`;
+  if (uploadOn) where = `存在這個瀏覽器，另外連同你的 IP 自動上傳排行榜${waiting ? `（${waiting} 段待上傳）` : ""}${off ? `；其中 ${off} 段不算排行榜（女神組隊任務、沒讀到地圖、等級或職業）` : ""}`;
   else if (sent) where = `存在這個瀏覽器，其中 ${sent} 段已上傳排行榜`;
   $("hist-note").textContent = rows.length
     ? `共 ${records.length} 段，${where}。`
-    : "還沒有紀錄。按「停止並結算」或重置，確認儲存後才會出現在這裡；活躍不滿 10 分鐘的段不記錄。";
+    : `還沒有紀錄。按「停止並結算」或重置就會自動儲存，出現在這裡；活躍不滿 10 分鐘的段不記錄。${uploadOn ? "儲存的紀錄（角色、職業、等級、地圖、時間、經驗）會連同你的 IP 自動上傳到排行榜，在這裡刪掉紀錄，排行榜上的不會跟著刪。" : ""}`;
   for (const { seg: r, live: isLive } of rows) {
     const tr = document.createElement("tr");
     if (isLive) tr.className = "live";
@@ -3559,59 +3550,6 @@ function fitHistoryHeight() {
   wrap.style.maxHeight = `${last.offsetTop + last.offsetHeight + 1}px`;
 }
 
-function fillSettleTable(segs) {
-  const head = $("dlg-head");
-  if (!head.children.length) {
-    HIST_COLS.forEach((c) => {
-      const th = document.createElement("th");
-      th.textContent = c.label;
-      if (c.num) th.className = "num";
-      head.appendChild(th);
-    });
-  }
-  const body = $("dlg-body");
-  body.textContent = "";
-  for (const r of segs) {
-    const tr = document.createElement("tr");
-    HIST_COLS.forEach((c) => {
-      const td = document.createElement("td");
-      td.textContent = c.text(r) || "--";
-      if (c.num) td.className = "num";
-      tr.appendChild(td);
-    });
-    body.appendChild(tr);
-  }
-}
-
-// 結算確認視窗：列出這次的紀錄，由使用者決定存或不存。cancelable 時多一個「取消」（重置用）。
-function openSettle(cancelable, done) {
-  const segs = pendingSegments();
-  const short = shortSegments();
-  if (!segs.length) {
-    if (short) log(`這次的 ${short} 段修練活躍不滿 10 分鐘，不記錄。`);
-    discardPending();
-    done("empty");
-    return;
-  }
-  fillSettleTable(segs);
-  $("dlg-short").hidden = !short;
-  $("dlg-short").textContent = short ? `另外有 ${short} 段活躍不滿 10 分鐘，不會記錄。` : "";
-  $("dlg-upload").hidden = !uploadOn;
-  const dlg = $("settle-dlg");
-  $("dlg-cancel").hidden = !cancelable;
-  const finish = (choice) => {
-    dlg.close();
-    if (choice === "save") commitPending();
-    else if (choice === "discard") discardPending();
-    if (done) done(choice);
-  };
-  $("dlg-yes").onclick = () => finish("save");
-  $("dlg-no").onclick = () => finish("discard");
-  $("dlg-cancel").onclick = () => finish("cancel");
-  dlg.oncancel = (e) => { e.preventDefault(); if (cancelable) finish("cancel"); };
-  dlg.showModal();
-}
-
 $("hist-export").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(records, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
@@ -3640,7 +3578,7 @@ $("hist-clear").addEventListener("click", () => {
 });
 
 // 關閉分頁／瀏覽器：瀏覽器不允許自訂這個警告的內容，只能擋一下；
-// 使用者選擇離開時，pagehide 會自動結算，等同於選「是」，資料不會丟。
+// 使用者選擇離開時，pagehide 會自動結算（跟按停止一樣一律儲存），資料不會丟。
 window.addEventListener("beforeunload", (e) => {
   if (!hasPending()) return;
   e.preventDefault();
@@ -3867,15 +3805,15 @@ function mountMini(win) {
   }
   doc.body.className = "mini";
   doc.body.replaceChildren(document.importNode($("mini-tpl").content, true));
-  // 浮窗的按鈕只是轉按主頁的按鈕，邏輯全在主頁。停止、重置、設定會在主頁跳出對話框，
-  // 所以順便把主頁叫到前面，不然使用者只看到浮窗、不知道要去哪裡按確認。
+  // 浮窗的按鈕只是轉按主頁的按鈕，邏輯全在主頁。停止、重置直接結算、不跳對話框，留在浮窗就好；
+  // 只有設定會在主頁打開，才把主頁叫到前面，不然使用者只看到浮窗、不知道設定開在哪裡。
   // 開始分享例外：選視窗的對話框是瀏覽器的，不用叫主頁；而且要用這次點擊的使用者啟用，
   // 所以直接呼叫 share()，不經過主頁按鈕。
   for (const btn of doc.querySelectorAll(".m-btns [data-for]")) {
     btn.addEventListener("click", () => {
       if (btn.dataset.for === "share" && !stream) { share(mediaFor(win)); return; }
       $(btn.dataset.for).click();
-      if (btn.dataset.for !== "pause" && btn.dataset.for !== "prayer") window.focus();
+      if (btn.dataset.for === "settings") window.focus();
     });
   }
   for (const btn of doc.querySelectorAll("[data-mode]")) {
@@ -7669,7 +7607,7 @@ syncMiniButton();
 
 $("share").addEventListener("click", () => (stream ? stopAndSettle(false) : share()));
 $("pause").addEventListener("click", togglePause);
-$("reset").addEventListener("click", askReset);
+$("reset").addEventListener("click", settleAndReset);
 setBtn("pause", "pause", "暫停");
 setBtn("reset", "replay", "重置");
 
