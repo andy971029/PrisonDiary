@@ -275,10 +275,13 @@
   .mr-msg .text { white-space: pre-wrap; line-height: 1.6; }
   .mr-reply { margin-top: 12px; }
   .mr-reply textarea { margin-top: 0; min-height: 44px; height: 52px; }
-  .mr-reply .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-  .mr-reply .bar .grow { flex: 1; color: var(--muted); font-size: 12px; }
-  .mr-reply .bar button { padding: 5px 12px; font-size: 13px; }
+  .mr-reply .mr-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .mr-reply .mr-bar .grow { flex: 1; color: var(--muted); font-size: 12px; }
+  .mr-reply .mr-bar button { padding: 5px 12px; font-size: 13px; }
   .mr-reply .mr-pics img { cursor: pointer; }
+  dialog.pic-view { width: fit-content; max-width: 94vw; max-height: 94vh; padding: 0; border: 0; background: none; overflow: visible; outline: none; }
+  dialog.pic-view::backdrop { background: rgba(0, 0, 0, .8); }
+  dialog.pic-view img { display: block; min-width: min(480px, 94vw); max-width: 94vw; max-height: 94vh; object-fit: contain; border: 1px solid var(--line); background: var(--ground); cursor: zoom-out; image-rendering: pixelated; }
   .ident button.fix { align-self: center; padding: 2px; margin-left: -4px; border: 0; background: none; color: var(--muted); cursor: pointer; }
   .ident button.fix:hover, .ident button.fix:focus-visible { color: var(--ink); }
   .ident button.fix .ic { margin: 0; width: 14px; height: 14px; }
@@ -1297,7 +1300,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.1</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.2</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1809,6 +1812,7 @@
   <ul class="runway-outfit" id="runway-outfit"></ul>
   <div class="btns"><button type="button" class="secondary lead" id="runway-dlg-close">關閉</button><button type="button" class="go" id="runway-dlg-apply">套用到紙娃娃</button></div>
 </dialog>
+<dialog id="pic-view" class="pic-view" aria-label="看大圖"><img id="pic-view-img" alt=""></dialog>
 <dialog id="news-dlg" class="settings news" aria-label="公告">
   <h2>公告</h2>
   <div class="news-list" id="news-list"></div>
@@ -1818,6 +1822,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.60.2", "date": "2026-12-06", "notes": ["「我的回報」展開後，底下補充說明那一列的「附加圖片」「送出」不再跑版。", "點回報裡的圖改成在原地放大，不再另開分頁；點圖、點旁邊或按 Esc 關掉。"]},
   {"v": "0.60.1", "date": "2026-12-06", "notes": ["按「停止並結算」或「重置」不再跳出確認視窗，這次的紀錄一律直接存進歷史紀錄（活躍不滿 10 分鐘的段照舊不記）。小浮窗上按停止、重置就直接完成，不用再回到網頁按確認。", "紀錄會連同 IP 上傳排行榜的說明搬到歷史紀錄底下。"]},
   {"v": "0.60.0", "date": "2026-12-06", "notes": ["回報視窗下面多了「我的回報」：列出這個瀏覽器送過的回報與處理狀態（已送出、處理中、處理完畢），點一列可以看完整內容與開發者的回覆，也可以在裡面補充說明、附上圖片。", "開發者回覆或處理狀態有變時，「回報問題」鈕右上角會出現紅色數字，有新消息的回報也會特別標出來。", "回報的描述框預設改矮一點。"]},
   {"v": "0.59.5", "date": "2026-12-06", "notes": ["經驗值百分比的小數點偶爾認不出來時（例如從 60.70%、61.10% 起），不會再一直卡在「無法讀取」：百分比固定兩位小數，那一格照位置當成小數點，經驗值照常計算。"]},
@@ -3208,6 +3213,15 @@ async function mrPicUrl(code, name) {
   }
   return mrPics.get(id);
 }
+// 看大圖：疊在回報視窗上面的 modal，點圖、點旁邊或按 Esc 關掉
+function showPicView(url, alt) {
+  const dlg = $("pic-view");
+  $("pic-view-img").src = url;
+  $("pic-view-img").alt = alt || "";
+  if (!dlg.open) dlg.showModal();
+}
+$("pic-view").addEventListener("click", () => $("pic-view").close());
+
 function mrPicStrip(code, names) {
   const strip = mkEl("div", "mr-pics");
   for (const name of names) {
@@ -3216,7 +3230,7 @@ function mrPicStrip(code, names) {
     img.title = "點一下看大圖";
     mrPicUrl(code, name).then(url => {
       img.src = url;
-      img.addEventListener("click", () => window.open(url, "_blank", "noopener"));
+      img.addEventListener("click", () => showPicView(url, img.alt));
     }, () => img.remove());
     strip.append(img);
   }
@@ -3315,7 +3329,7 @@ function mrReplyForm(code) {
       send.disabled = false;
     }
   });
-  const bar = mkEl("div", "bar");
+  const bar = mkEl("div", "mr-bar");
   bar.append(add, note, send);
   form.append(text, pics, file, bar);
   drawPics();
