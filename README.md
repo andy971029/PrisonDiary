@@ -216,7 +216,7 @@ uid、IP 與金鑰（連雜湊）不會出現在任何公開的回應裡（只�
 
 後臺的公告：`GET /admin/api/notices` 列全部（含隱藏的）；`POST /admin/api/notices` `{"title", "body"}` 發布（標題 60 字、內容 2000 字以內，內容可以換行）；`POST /admin/api/notices/<id>` 改 `title`、`body` 或 `hidden`；`POST /admin/api/notices/<id>/delete` 刪掉。都要先登入。公告存在 `notices` 表（`id` 是 AUTOINCREMENT，刪掉的號碼不會再用）。
 
-後臺的回報：`GET /admin/api/unread` 回 `{"reports": 有新消息的回報數}`（後臺每分鐘問一次，分頁標籤上的紅圈）；`GET /admin/api/reports?status=` 列回報（有新消息的在前）；`GET /admin/api/reports/<代碼>` 完整內容（狀態 JSON、`report.txt`、所有檔名、對話），順便記成看過了；`GET /admin/api/reports/<代碼>/files/<檔名>` 拿資料夾裡的檔；`POST /admin/api/reports/<代碼>/status` `{"status", "fixedIn"}` 改狀態（`fixedIn` 只有 `done` 才能填，像 `0.59.5`），對話裡留一則系統訊息；`POST /admin/api/reports/<代碼>/reply` `{"body", "attachments"}` 回覆。都要先登入。
+後臺的回報：`GET /admin/api/unread` 回 `{"reports": 有新消息的回報數}`（後臺每分鐘問一次，分頁標籤上的紅圈）；`GET /admin/api/reports?status=` 列回報（有新消息的在前）；`GET /admin/api/reports/<代碼>` 完整內容（狀態 JSON、`report.txt`、所有檔名、對話，以及 `characters`：這個回報者的金鑰上傳過紀錄的角色），順便記成看過了；`GET /admin/api/reports/<代碼>/files/<檔名>` 拿資料夾裡的檔；`POST /admin/api/reports/<代碼>/status` `{"status", "fixedIn"}` 改狀態（`fixedIn` 只有 `done` 才能填，像 `0.59.5`），對話裡留一則系統訊息；`POST /admin/api/reports/<代碼>/reply` `{"body", "attachments"}` 回覆。都要先登入。
 
 ### 資料表
 

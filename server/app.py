@@ -1060,6 +1060,9 @@ class Store:
             seen = self._db.execute(f"SELECT {column} FROM snapshots WHERE code = ?", (code,)).fetchone()[0]
             self._db.execute(f"UPDATE snapshots SET {column} = MAX({column}, ?) WHERE code = ?", (last, code))
             self._db.commit()
+            # 開發者端順便列出這個回報者（同一個金鑰）上傳過紀錄的角色
+            characters = [c for (c,) in self._db.execute(
+                "SELECT DISTINCT character FROM records WHERE owner = ? ORDER BY character", (reporter,))] if admin else []
         names = files.split(",") if files else []
         out = {"code": code, "status": status, "at": created_at, "note": note, "character": character,
                "mapName": map_name or "", "version": version, "fixedIn": fixed_in, "messages": messages,
@@ -1068,6 +1071,7 @@ class Store:
         if admin:
             out["files"] = names
             out["reporter"] = reporter
+            out["characters"] = characters
             folder = self.snap_dir / code if self.snap_dir is not None else None
             for key, name in (("state", "state.json"), ("text", "report.txt")):
                 try:
@@ -2122,7 +2126,8 @@ function renderReport(r) {
     el("h2", {}, `回報 #${r.code}`),
     el("div", { class: "meta" }, statusTag(r.status), el("span", {}, when(r.at)), el("span", {}, `v${r.version}`),
       el("span", {}, `${r.character || "--"}｜${r.mapName || "--"}`),
-      el("span", { class: "mono", title: r.reporter }, r.reporter.startsWith("ip:") ? r.reporter : "使用者 " + r.reporter.slice(0, 10))),
+      el("span", { class: "mono", title: r.reporter }, r.reporter.startsWith("ip:") ? r.reporter : "使用者 " + r.reporter.slice(0, 10)),
+      (r.characters || []).length ? el("span", { title: "這個金鑰上傳過紀錄的角色" }, r.characters.join("、")) : null),
     el("div", { class: "note" + (r.note ? "" : " mute") }, r.note || "（沒有描述）"),
     pics(r.code, user),
     crops.length ? el("div", {}, el("div", { class: "mute" }, "辨識裁切圖"), pics(r.code, crops, true)) : null,

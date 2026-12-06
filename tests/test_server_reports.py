@@ -10,7 +10,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from test_server import JPEG, NOW, PNG, HttpTest, app, key, make_store
+from test_server import JPEG, NOW, PNG, HttpTest, app, key, make_store, record
 
 
 def report(**over) -> dict:
@@ -29,6 +29,13 @@ class ReportStoreTest(unittest.TestCase):
         self.addCleanup(self.store.close)
         self.me = app.owner_of(key(1))
         self.code = self.store.add_snapshot(report(), self.me, "::1", NOW)
+
+    def test_admin_thread_lists_the_reporters_characters(self):
+        self.store.add([record(1), record(2, character="小美", endAt=NOW - 1), record(3, character="阿明", endAt=NOW - 2)],
+                       "::1", NOW, owner=self.me)
+        self.store.add([record(4, character="路人")], "::1", NOW, owner=app.owner_of(key(2)))
+        self.assertEqual(self.store.report_thread(self.code, admin=True)["characters"], ["小美", "阿明"])
+        self.assertNotIn("characters", self.store.report_thread(self.code, self.me))
 
     def test_new_report_is_sent_and_unread_for_the_developer_only(self):
         mine = self.store.my_reports(self.me)
