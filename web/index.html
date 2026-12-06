@@ -196,6 +196,12 @@
   dialog p { margin: 0 0 18px; line-height: 1.6; }
   dialog .btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
   dialog.settings { width: min(440px, 94vw); }
+  dialog.settings > h2 { padding-right: 32px; }
+  /* 右上角的 ×：每個 dialog.settings 開頁時由 JS 補上（放在最後，開啟時的焦點才不會落在它身上） */
+  button.dlg-x { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; padding: 0;
+    display: grid; place-items: center; background: transparent; border: 1px solid transparent;
+    color: var(--muted); font: 400 24px/1 var(--body); }
+  button.dlg-x:hover { color: var(--ink); border-color: var(--line); }
   dialog.doll-palette { width: min(720px, 94vw); }
   dialog.report { width: min(640px, 94vw); }
   dialog.news { width: min(560px, 94vw); }
@@ -1300,7 +1306,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.3</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.4</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1822,6 +1828,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.60.4", "date": "2026-12-07", "notes": ["每個對話框（設定、回報問題、公告等）右上角都多了「×」可以直接關掉。"]},
   {"v": "0.60.3", "date": "2026-12-07", "notes": ["網頁這邊沒有變化：作者的後台查看回報時，會一併看到回報者上傳過紀錄的角色名稱，方便對照。"]},
   {"v": "0.60.2", "date": "2026-12-06", "notes": ["「我的回報」展開後，底下補充說明那一列的「附加圖片」「送出」不再跑版。", "點回報裡的圖改成在原地放大，不再另開分頁；點圖、點旁邊或按 Esc 關掉。"]},
   {"v": "0.60.1", "date": "2026-12-06", "notes": ["按「停止並結算」或「重置」不再跳出確認視窗，這次的紀錄一律直接存進歷史紀錄（活躍不滿 10 分鐘的段照舊不記）。小浮窗上按停止、重置就直接完成，不用再回到網頁按確認。", "紀錄會連同 IP 上傳排行榜的說明搬到歷史紀錄底下。"]},
@@ -7678,6 +7685,14 @@ function showNews(items, versions) {
   if (!dlg.open) dlg.showModal();
 }
 $("news-ok").addEventListener("click", () => $("news-dlg").close());
+// 每個對話框右上角都有 ×，效果跟「取消」「關閉」一樣（它們都只是 close()，善後寫在各自的 close 事件裡）
+for (const dlg of document.querySelectorAll("dialog.settings")) {
+  const x = document.createElement("button");
+  x.type = "button"; x.className = "dlg-x"; x.title = "關閉"; x.textContent = "×";
+  x.setAttribute("aria-label", "關閉");
+  x.addEventListener("click", () => dlg.close());
+  dlg.append(x);
+}
 $("news-dlg").addEventListener("close", () => {
   if (!newsMark) return;
   try {
