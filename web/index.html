@@ -1306,7 +1306,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.4</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.5</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1828,6 +1828,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.60.5", "date": "2026-12-09", "notes": ["切換功能分頁，以及圖鑑分類、排行榜、職業與攻略之間切換時，現在都會記進瀏覽器的「上一頁」，按上一頁／下一頁可以走回剛剛看的地方。"]},
   {"v": "0.60.4", "date": "2026-12-07", "notes": ["每個對話框（設定、回報問題、公告等）右上角都多了「×」可以直接關掉。"]},
   {"v": "0.60.3", "date": "2026-12-07", "notes": ["網頁這邊沒有變化：作者的後台查看回報時，會一併看到回報者上傳過紀錄的角色名稱，方便對照。"]},
   {"v": "0.60.2", "date": "2026-12-06", "notes": ["「我的回報」展開後，底下補充說明那一列的「附加圖片」「送出」不再跑版。", "點回報裡的圖改成在原地放大，不再另開分頁；點圖、點旁邊或按 Esc 關掉。"]},
@@ -5553,7 +5554,7 @@ function setSub(id) {
     $(panel).hidden = id !== sub;
   try { localStorage.setItem(SUB_KEY, id); } catch { /* 存不了就算了 */ }
   if (!$("tab-book").hidden) {
-    history.replaceState(null, "", id === "mobs" ? "#book" : `#book/${id}`);   // #book/items 可以直接分享
+    navUrl(id === "mobs" ? "#book" : `#book/${id}`);   // #book/items 可以直接分享
     if (id !== "mobs") loadWorld();                       // 道具、裝備也要任務圖鑑才有「任務獎勵」
   }
 }
@@ -6962,7 +6963,7 @@ function setBoard(id) {
   $("rank-days").hidden = id !== "people";      // 只有個人排行榜分期間；練功排行榜一律是累計，伸展台不分期間
   try { localStorage.setItem(RANK_KEY, id); } catch { /* 存不了就算了 */ }
   if (!$("tab-rank").hidden) {
-    history.replaceState(null, "", id === "people" ? "#rank" : `#rank/${id}`);
+    navUrl(id === "people" ? "#rank" : `#rank/${id}`);
     rankLoad();
   }
 }
@@ -7094,7 +7095,7 @@ function fitJobNodes() {
   tree.style.setProperty("--job-node-w", `${Math.ceil(w)}px`);
 }
 document.fonts?.ready.then(() => { if (jobBook.data) fitJobNodes(); });
-const jobUrl = () => { if (!$("tab-job").hidden) history.replaceState(null, "", `#job/${jobBook.job}${jobBook.view === "guide" ? "/guide" : ""}`); };
+const jobUrl = () => { if (!$("tab-job").hidden) navUrl(`#job/${jobBook.job}${jobBook.view === "guide" ? "/guide" : ""}`); };
 
 // ---------- 攻略：web/jobguide.md（格式寫在檔案開頭）。切到攻略才載，連圖鑑資料一起載：NPC、裝備、怪物、地圖要畫成帶圖的小籤
 // 一條路線的攻略 = 起點職業、二轉、三轉、@common 四塊，依章節排；每個章節一張卡片，左邊是目錄
@@ -7335,11 +7336,35 @@ $("job-hidden").addEventListener("change", (e) => { jobBook.hidden = e.target.ch
 // 網址加 #book 可以直接開圖鑑（分享連結用，#book/items、#book/equips 直接開道具、裝備；#rank、#rank/train、#rank/runway 是排行榜，#job/110 是職業分頁的狂戰士、#job/110/guide 是它的攻略），網址上的優先於記住的。
 const TAB_KEY = "mapleexp.tab";
 const hasTab = (id) => !!document.querySelector(`.tabs [data-tab="${id}"]`);
+// 分頁、子分頁（圖鑑分類、排行榜、職業與攻略）每換一次就在瀏覽器的「上一頁」留一筆，按上一頁走回去由下面的 popstate 接。
+// 同一個動作連帶改好幾次網址（點圖鑑 → #book，接著 setSub → #book/items）只算一筆：第一次 push，同一輪裡後面的都 replace。
+// 開頁、按上一頁／下一頁時整段 replace（navQuiet）。職業資料第一次要等載入，網址先停在 #job，載好補上職業編號時也用 replace。
+let navQuiet = false, navBurst = false;
+function navUrl(url) {
+  const base = location.pathname + location.search;
+  const full = url.startsWith("#") ? base + url : url;
+  if (full === base + location.hash) return;
+  if (navQuiet || navBurst || (location.hash === "#job" && url.startsWith("#job/"))) { history.replaceState(null, "", full); return; }
+  history.pushState(null, "", full);
+  navBurst = true;
+  queueMicrotask(() => { navBurst = false; });
+}
+// 網址上指定的分頁和子分頁；fromHistory 是按上一頁回來的：沒寫子分頁就是預設那個（#book 是怪物、#rank 是個人榜、#job/110 是技能）
+function tabFromUrl(fromHistory) {
+  const [fromUrl, sub, sub2] = location.hash.slice(1).split("/");
+  if (fromUrl === "book" && (sub || fromHistory)) ibook.sub = sub || "mobs";
+  if (fromUrl === "rank" && (sub || fromHistory)) rank.board = sub || "people";
+  if (fromUrl === "job" && /^\d+$/.test(sub || "")) {
+    jobBook.want = Number(sub);
+    if (sub2 || fromHistory) jobBook.wantView = sub2 === "guide" ? "guide" : "skills";
+  }
+  return fromUrl;
+}
 function setTab(id) {
   for (const btn of document.querySelectorAll(".tabs [data-tab]")) btn.setAttribute("aria-selected", String(btn.dataset.tab === id));
   for (const panel of document.querySelectorAll(".tab-panel")) panel.hidden = panel.id !== `tab-${id}`;
   try { localStorage.setItem(TAB_KEY, id); } catch { /* 存不了就算了 */ }
-  history.replaceState(null, "", id === "train" ? location.pathname + location.search : `#${id}`);
+  navUrl(id === "train" ? location.pathname + location.search : `#${id}`);
   if (id === "train") fitHistoryHeight();     // 藏著的時候量不到列高，切回來再量
   if (id === "book") { loadWorld(); setSub(ibook.sub); }   // 連道具、任務、地圖資料一起載：怪物的掉落物要縮圖、出現地圖要小卡
   if (id === "doll") dollOpen();
@@ -7351,13 +7376,15 @@ for (const btn of document.querySelectorAll(".tabs [data-tab]")) btn.addEventLis
 {
   let saved = "";
   try { saved = localStorage.getItem(TAB_KEY) || ""; } catch { /* 讀不到就用預設 */ }
-  const [fromUrl, sub, sub2] = location.hash.slice(1).split("/");
-  if (fromUrl === "book" && sub) ibook.sub = sub;
-  if (fromUrl === "rank" && sub) rank.board = sub;
-  if (fromUrl === "job" && /^\d+$/.test(sub || "")) jobBook.want = Number(sub);
-  if (fromUrl === "job" && sub2) jobBook.wantView = sub2 === "guide" ? "guide" : "skills";
-  setTab(hasTab(fromUrl) ? fromUrl : hasTab(saved) ? saved : "train");
+  const fromUrl = tabFromUrl(false);
+  navQuiet = true;
+  try { setTab(hasTab(fromUrl) ? fromUrl : hasTab(saved) ? saved : "train"); } finally { navQuiet = false; }
 }
+addEventListener("popstate", () => {
+  const id = tabFromUrl(true);
+  navQuiet = true;
+  try { setTab(hasTab(id) ? id : "train"); } finally { navQuiet = false; }
+});
 
 // ---------------------------------------------------------------- 設定
 function clampSetting(key, value) {
