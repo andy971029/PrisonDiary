@@ -1306,7 +1306,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.6</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.7</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1828,6 +1828,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.60.7", "date": "2026-12-19", "notes": ["殘暴炎魔的手臂和第一、二階段，還有巴洛古的各個部件，現在不用打開「含沒有圖鑑卡的怪」，在怪物圖鑑裡就看得到。"]},
   {"v": "0.60.6", "date": "2026-12-18", "notes": ["怪物圖鑑裡的殘暴炎魔（連同手臂）和 Lv.105 的巴洛古（連同部件）改成已開放，打牠們的地圖遊戲資料裡沒有，所以出現地圖那裡改寫一句說明。牠們掉的東西也會出現在道具、裝備的「會掉的怪」裡。"]},
   {"v": "0.60.5", "date": "2026-12-09", "notes": ["切換功能分頁，以及圖鑑分類、排行榜、職業與攻略之間切換時，現在都會記進瀏覽器的「上一頁」，按上一頁／下一頁可以走回剛剛看的地方。"]},
   {"v": "0.60.4", "date": "2026-12-07", "notes": ["每個對話框（設定、回報問題、公告等）右上角都多了「×」可以直接關掉。"]},
@@ -4278,7 +4279,8 @@ async function loadBookNow() {
     data.mobs = data.mobs.filter((m) => !book.alias.has(m.id));
     for (const m of data.mobs) {
       // 有圖鑑卡的才是玩家打得到的野怪；其他多半是任務、活動、召喚物，預設不列。
-      m.card = !!(m.drops.length || m.maps.length || m.desc);
+      // CLASSIC_OPEN 的 BOSS 連同手臂、部件都打得到，一律當作有圖鑑卡。
+      m.card = !!(m.drops.length || m.maps.length || m.desc) || CLASSIC_OPEN.has(m.id);
       // spawn 是現在真的會出現的地圖（客戶端只放已開放區域的地圖資料）；空的就是還沒開放。
       // maps 是圖鑑卡上的舊清單，只在沒開放的怪身上拿來顯示「以後會在哪」。
       // CLASSIC_OPEN 的召喚型 BOSS 沒有地圖也算開放，where 是出現地圖那欄的說明。
