@@ -1306,7 +1306,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.5</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.60.6</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1828,6 +1828,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.60.6", "date": "2026-12-18", "notes": ["怪物圖鑑裡的殘暴炎魔（連同手臂）和 Lv.105 的巴洛古（連同部件）改成已開放，打牠們的地圖遊戲資料裡沒有，所以出現地圖那裡改寫一句說明。牠們掉的東西也會出現在道具、裝備的「會掉的怪」裡。"]},
   {"v": "0.60.5", "date": "2026-12-09", "notes": ["切換功能分頁，以及圖鑑分類、排行榜、職業與攻略之間切換時，現在都會記進瀏覽器的「上一頁」，按上一頁／下一頁可以走回剛剛看的地方。"]},
   {"v": "0.60.4", "date": "2026-12-07", "notes": ["每個對話框（設定、回報問題、公告等）右上角都多了「×」可以直接關掉。"]},
   {"v": "0.60.3", "date": "2026-12-07", "notes": ["網頁這邊沒有變化：作者的後台查看回報時，會一併看到回報者上傳過紀錄的角色名稱，方便對照。"]},
@@ -4244,6 +4245,15 @@ function buildBookHead() {
 }
 buildBookHead();
 
+// 經典版已經打得到、但客戶端沒有地圖資料的召喚型 BOSS：打牠們的祭壇、神殿不在客戶端裡，算不出出現地圖，
+// 照實際開放狀況直接算已開放（本體連同部件）；值是出現地圖那一欄改寫的說明。開了新的就往這裡加。
+const CLASSIC_OPEN = new Map([
+  ...[8800000, 8800001, 8800002, 8800003, 8800004, 8800005, 8800006, 8800007, 8800008, 8800009, 8800010]
+    .map((id) => [id, "冰原雪域廢棄礦坑深處的祭壇，召喚出來打的 BOSS；客戶端沒有這張地圖的資料，列不出地圖。"]),   // 殘暴炎魔與手臂
+  ...[8830000, 8830001, 8830002, 8830003, 8830004, 8830005, 8830006]
+    .map((id) => [id, "維多利亞島墮落城市的巴洛古遠征隊，召喚出來打的 BOSS；客戶端沒有這張地圖的資料，列不出地圖。"]), // 巴洛古（Lv.105）與部件
+]);
+
 // 回傳同一個 promise：道具圖鑑要等怪物資料載完才能對掉落怪物，第二個呼叫者也等得到。
 function loadBook() {
   if (!book.promise) book.promise = loadBookNow();
@@ -4271,7 +4281,9 @@ async function loadBookNow() {
       m.card = !!(m.drops.length || m.maps.length || m.desc);
       // spawn 是現在真的會出現的地圖（客戶端只放已開放區域的地圖資料）；空的就是還沒開放。
       // maps 是圖鑑卡上的舊清單，只在沒開放的怪身上拿來顯示「以後會在哪」。
-      m.live = m.spawn.length > 0;
+      // CLASSIC_OPEN 的召喚型 BOSS 沒有地圖也算開放，where 是出現地圖那欄的說明。
+      m.live = m.spawn.length > 0 || CLASSIC_OPEN.has(m.id);
+      m.where = m.spawn.length ? "" : CLASSIC_OPEN.get(m.id) || "";
       m.mapNames = m.spawn.map((id) => (data.maps[id] || ["", ""]).join(" ").trim());
       m.cardMapNames = m.maps.map((id) => (data.maps[id] || ["", ""]).join(" ").trim());
       m.hay = [m.name, m.type, ...m.drops.map((id) => data.items[id] || ""), ...m.mapNames, ...(m.live ? [] : m.cardMapNames)]
@@ -4359,7 +4371,7 @@ function bookDetail(m, q, here) {
   return `<div class="mob-detail">
     ${portrait || desc ? `<div class="portrait">${portrait}${desc}</div>` : ""}
     <div><h4>掉落物 ${m.drops.length}</h4>${drops.length ? `<div class="drop-groups">${drops.join("")}</div>` : '<p class="note">圖鑑上沒有列掉落物。</p>'}</div>
-    <div><h4>${m.live ? `出現地圖 ${m.spawn.length}` : "還沒開放"}</h4>${maps.length ? `<div class="chips">${maps.join("")}</div>` : '<p class="note">圖鑑上沒有列出現地圖。</p>'}${m.live ? "" : '<p class="note">客戶端沒有任何一張會生成牠的地圖；上面是圖鑑卡上列的、以後會出現的地方。</p>'}</div>
+    <div><h4>${m.where ? "出現地圖" : m.live ? `出現地圖 ${m.spawn.length}` : "還沒開放"}</h4>${maps.length ? `<div class="chips">${maps.join("")}</div>` : `<p class="note">${esc(m.where || "圖鑑上沒有列出現地圖。")}</p>`}${m.live ? "" : '<p class="note">客戶端沒有任何一張會生成牠的地圖；上面是圖鑑卡上列的、以後會出現的地方。</p>'}</div>
     <p class="note">${[m.undead ? "不死系" : "", `怪物 ID ${m.id}`].filter(Boolean).join(" · ")}</p>
   </div>`;
 }
@@ -5384,10 +5396,10 @@ const tipSources = (e) => sourceChips(e, "goto");
 let tipMobTab = "drops";
 function mobTip(m) {
   const here = hereMaps(), drops = dropGroups(m), maps = (m.live ? m.spawn : m.maps).map((id) => mapChip(id, "tip", !!here?.has(id), respawnTag(wbook.respawn.get(`${m.id}:${id}`))));
-  const tabs = [["drops", "掉落物", m.drops.length], ["maps", m.live ? "出現地圖" : "還沒開放", m.live ? m.spawn.length : ""], ["info", "基本資料", ""]];
+  const tabs = [["drops", "掉落物", m.drops.length], ["maps", m.live ? "出現地圖" : "還沒開放", m.live && !m.where ? m.spawn.length : ""], ["info", "基本資料", ""]];
   const panels = {
     drops: drops.length ? `<div class="drop-groups">${drops.join("")}</div>` : '<p class="note">圖鑑上沒有列掉落物。</p>',
-    maps: (maps.length ? `<div class="chips">${maps.join("")}</div>` : '<p class="note">圖鑑上沒有列出現地圖。</p>')
+    maps: (maps.length ? `<div class="chips">${maps.join("")}</div>` : `<p class="note">${esc(m.where || "圖鑑上沒有列出現地圖。")}</p>`)
       + (m.live ? "" : '<p class="note">客戶端沒有任何一張會生成牠的地圖；上面是圖鑑卡上列的、以後會出現的地方。</p>'),
     info: tipRows([["等級", m.level], ["HP / MP", `${fmtInt(m.hp)} / ${fmtInt(m.mp)}`], ["EXP", fmtInt(m.exp)],
       ["物攻 / 魔攻", m.pad != null || m.mad != null ? `${fmtInt(m.pad)} / ${fmtInt(m.mad)}` : ""],
