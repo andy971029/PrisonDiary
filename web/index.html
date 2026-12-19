@@ -1306,7 +1306,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.61.1</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.61.2</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1828,6 +1828,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.61.2", "date": "2026-12-19", "notes": ["時裝武器的「武器類型」只剩這一版遊戲有的 17 種，不會再出現「類型 52」這種看不懂的選項。", "台版資料裡查不到圖的時裝、髮型、臉型也列出來了：灰底「?」是資料裡沒有圖，紅底「404」是資料抓不到。選了不會畫在角色身上，畫布下面會說哪幾件沒有圖；隨機不會抽到它們。"]},
   {"v": "0.61.1", "date": "2026-12-19", "notes": ["紙娃娃清單的圖示、髮型臉型縮圖改成捲到哪裡才載哪裡，打開紙娃娃不用先等十幾 MB 的圖，第一次打開快很多。"]},
   {"v": "0.61.0", "date": "2026-12-19", "notes": ["紙娃娃大幅擴充：從台版資料補進遊戲客戶端裡沒有的時裝 6,582 件、髮型近千款、臉型四百多款（不管經典版以後會不會出，台版有的都收）。", "補進來的髮型少了頭髮陰影那一層，看起來會比原本的稍微平一點；少數圖只做在特效裡的時裝（部分翅膀、披風）沒辦法補。", "時裝圖示和髮型、臉型縮圖變多了，第一次打開紙娃娃會載得比較久。"]},
   {"v": "0.60.7", "date": "2026-12-19", "notes": ["殘暴炎魔的手臂和第一、二階段，還有巴洛古的各個部件，現在不用打開「含沒有圖鑑卡的怪」，在怪物圖鑑裡就看得到。"]},
@@ -5609,7 +5610,7 @@ const DOLL_SKIN_COLORS = { 0: ["#ffeedd", "#ffddaa"], 1: ["#bb9966", "#aa7733"],
   4: ["#eeeeee", "#ccccdd"], 9: ["#ffffff", "#bbbbbb"], 10: ["#ffffff", "#ffbbbb"], 11: ["#ddccaa", "#cc9988"] };
 const DOLL_HAIR_COLORS = [["黑", "#2b2b2b"], ["紅", "#c8452f"], ["橘", "#e08a2e"], ["黃", "#e8c94e"], ["綠", "#4f9e4a"], ["藍", "#3f74c9"], ["紫", "#8a55b8"], ["棕", "#7a4f2c"]];
 const DOLL_SLOTS = 4;
-const doll = { index: null, loading: null, files: new Map(), where: new Map(), whole: new Map(), byId: new Map(), rank: new Map(), cat: "all", action: "stand", frame: 0, timer: 0, token: 0, effBase: performance.now(), effTimer: 0,
+const doll = { index: null, loading: null, files: new Map(), where: new Map(), whole: new Map(), byId: new Map(), blank: new Set(), rank: new Map(), cat: "all", action: "stand", frame: 0, timer: 0, token: 0, effBase: performance.now(), effTimer: 0,
   skin: 0, hair: 30000, face: 20000, mix: { hair: null, face: null }, worn: {}, group: null, ready: null, back: 1, backs: new Map(),
   slots: Array(DOLL_SLOTS).fill(null), slot: null, kb: false, sex: null, pos: { x: DOLL_X, y: DOLL_Y, flip: false } };
 
@@ -5656,6 +5657,7 @@ function dollIndex() {
         for (const [id, json, img] of entries) { doll.where.set(id, { pack, at, json, img }); at += json + img; }
       }
       for (const [cat, list] of Object.entries(index.items)) for (const item of list) doll.byId.set(item.id, { ...item, cat });
+      doll.blank = new Set(index.blank || []);
       // 特效的定位（哪個動作對眉心、哪個對腳底、畫在前面還是後面）放在主站的小檔裡，不在紙娃娃那幾十包圖裡；載不到就照預設畫
       doll.effects = await fetch("avatar-effects.json", { cache: "no-store" }).then((res) => (res.ok ? res.json() : {})).catch(() => ({}));
       doll.index = index;
@@ -5753,9 +5755,17 @@ function dollMixId(kind) {
   return id != null && id !== doll[kind] ? id : null;
 }
 // 目前這套造型要用到的檔案：身體、頭、臉、頭髮、穿著的每一件，最後是混色疊上去的那幾個
+// avatar.json 的 blank 是列得出來、但沒有圖可畫的（maplestory.io 只有名字），不去抓
 function dollNeeds() {
-  const mixes = ["face", "hair"].map(dollMixId).filter((id) => id != null);
-  return { ids: [2000 + doll.skin, 12000 + doll.skin, doll.face, doll.hair, ...Object.values(doll.worn), ...mixes], mixes };
+  const drawn = (id) => id != null && !doll.blank.has(id);
+  const mixes = ["face", "hair"].map(dollMixId).filter(drawn);
+  return { ids: [2000 + doll.skin, 12000 + doll.skin, doll.face, doll.hair, ...Object.values(doll.worn)].filter(drawn).concat(mixes), mixes };
+}
+// 穿著的、選的髮型臉型裡沒有圖的那幾件的名字
+function dollBlankNames() {
+  const names = Object.values(doll.worn).filter((id) => doll.blank.has(id)).map((id) => doll.byId.get(id)?.n);
+  for (const kind of ["hair", "face"]) if (doll.blank.has(doll[kind])) names.push(dollStyleOf(kind, doll[kind])?.n);
+  return names.filter(Boolean);
 }
 // 一次抓一套造型的檔案。讀失敗的（網路一時不順）隔一下再抓，最多再試 DOLL_RETRIES 次；
 // 不然那件就整件不見（伸展台上沒穿上衣），而且伸展台會把少一件的結果一直留著
@@ -5789,7 +5799,8 @@ async function dollRefresh() {
   if (token !== doll.token) return;
   const failed = results.filter((r) => r.status === "rejected").length;
   dollBusy(false);      // 走到這裡的是最後一次換裝；被後面取代的那幾次在上面就 return 了，遮罩留給最後那次收
-  $("doll-state").textContent = failed ? `有 ${failed} 件讀不到` : "";
+  const blank = dollBlankNames();
+  $("doll-state").textContent = [failed ? `有 ${failed} 件讀不到` : "", blank.length ? `${blank.join("、")}沒有圖，畫不出來` : ""].filter(Boolean).join("；");
   doll.ready = dollReady(needs, results);
   doll.readyToken = token;
   dollPlay();
@@ -6434,7 +6445,7 @@ function dollRandom() {
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
   const worn = {};
   for (const [cat] of doll.index.cats) {
-    const item = pick(doll.index.items[cat].filter((it) => dollSexOk(it.id)));
+    const item = pick(doll.index.items[cat].filter((it) => dollSexOk(it.id) && !doll.blank.has(it.id)));
     if (item) worn[cat] = item.id;
   }
   if (worn.longcoat && Math.random() < 0.5) { delete worn.coat; delete worn.pants; } else delete worn.longcoat;
@@ -6442,8 +6453,10 @@ function dollRandom() {
   doll.worn = worn;
   // 髮型、臉型各抽一款，髮色與瞳色沿用現在的；那一款沒有這個顏色就用它的第一個
   for (const kind of ["hair", "face"]) {
-    const style = pick(doll.index[kind].filter((x) => dollSexOk(Object.values(x.c)[0], kind)));
-    if (style) doll[kind] = style.c[dollColorOf(kind, doll[kind])] ?? Object.values(style.c)[0];
+    const drawn = (x) => Object.values(x.c).filter((id) => !doll.blank.has(id));
+    const style = pick(doll.index[kind].filter((x) => dollSexOk(Object.values(x.c)[0], kind) && drawn(x).length));
+    const same = style?.c[dollColorOf(kind, doll[kind])];
+    if (style) doll[kind] = same != null && !doll.blank.has(same) ? same : drawn(style)[0];
   }
   dollChanged();
 }

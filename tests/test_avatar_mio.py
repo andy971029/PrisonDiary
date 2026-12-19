@@ -69,6 +69,16 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(list(data["w"]), ["30", "33"])
         self.assertEqual(data["w"], {"30": {"stand1": [[0]]}, "33": {"stand1": [[1]]}})
 
+    def test_weapon_types_this_game_lacks_are_dropped(self):
+        item = {"equipGroup": "Weapon", "frameBooks": {},
+                "frameBooksPerWeaponType": {"30": {"stand1": book({"weapon": layer(position="weapon")})},
+                                            "52": {"stand1": book({"weapon": layer(PNG_B, position="weapon")})}}}
+        data, parts = avatar_mio.convert(item)
+        self.assertEqual(list(data["w"]), ["30"])
+        self.assertEqual(len(parts.rows), 1)                # 52 的圖也不存
+        only_new = {"equipGroup": "Weapon", "frameBooks": {}, "frameBooksPerWeaponType": {"52": {"stand1": book({"weapon": layer()})}}}
+        self.assertIsNone(avatar_mio.convert(only_new))
+
     def test_nothing_to_draw_gives_none(self):
         self.assertIsNone(avatar_mio.convert({"equipGroup": "Cap", "frameBooks": {}}))
 

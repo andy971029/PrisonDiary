@@ -74,8 +74,10 @@ def convert(item: dict) -> tuple[dict, Parts] | None:
     group = item.get("equipGroup")
     per_type = item.get("frameBooksPerWeaponType")
     if group == "Weapon" and isinstance(per_type, dict) and per_type:
+        # io 是現在的台版，還畫了後來新職業的武器類型（21～28、36、52～59…）：只收這一版遊戲有的類型，其他的圖也不存
+        known = {str(t) for t in avatar.WEAPON_TYPES}
         weapons = {str(k): a for k, v in sorted(per_type.items(), key=lambda kv: int(kv[0]) if str(kv[0]).isdigit() else 0)
-                   if isinstance(v, dict) and (a := collect_actions(v, parts))}
+                   if str(k) in known and isinstance(v, dict) and (a := collect_actions(v, parts))}
         data: dict = {"w": weapons} if weapons else {}
     elif group == "Face":
         data = {"a": collect_default(books, parts)}

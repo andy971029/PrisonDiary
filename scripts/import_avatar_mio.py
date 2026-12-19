@@ -8,7 +8,8 @@
 2. **合併**（:func:`merge`）：把 ``web/avatar-mio/`` 併進 ``web/avatar.json`` 與圖示、縮圖圖集。不用原始資料，
    ``scripts/export_avatar.py`` 從客戶端重新匯出後也會叫這段，補進來的不會被蓋掉；客戶端有的那件以客戶端為準。
 
-用法：``python scripts/import_avatar_mio.py [--region TWMS --version 256]``（轉檔加合併）、``--merge-only``（只合併）。
+用法：``python scripts/import_avatar_mio.py [--region TWMS --version 256]``（轉檔加合併）、``--merge-only``（只合併）、
+``--placeholders``（只重做沒有圖、用替代底圖的那幾件再合併）。
 """
 
 from __future__ import annotations
@@ -231,6 +232,88 @@ def build(region: str, version: str, workers: int) -> int:
     count = sum(len(v) for v in catalog["items"].values())
     print(f"轉好：{count} 件時裝、{len(catalog['hair'])} 個髮型顏色、{len(catalog['face'])} 個臉型顏色，"
           f"{len(index)} 包 {total / 1048576:.0f} MB；跳過 {skipped}", file=sys.stderr)
+    return placeholders(region, version)
+
+
+# ---------- 沒有圖的：列出來，用替代的底圖 ----------
+
+BLANK_LABELS = {"none": "?", "404": "404"}      # io 的資料裡沒有圖／io 回 404
+
+
+def blank_cell(kind: str):
+    """替代的底圖：灰底圓角方塊，中間寫「?」（io 沒有圖）或「404」（io 抓不到），兩種一看就分得出來。"""
+    from PIL import Image, ImageDraw, ImageFont
+
+    cell = Image.new("RGBA", (CELL, CELL))
+    draw = ImageDraw.Draw(cell)
+    fill, ink = ((210, 214, 220, 255), (90, 96, 108, 255)) if kind == "none" else ((236, 214, 214, 255), (150, 60, 60, 255))
+    draw.rounded_rectangle((3, 3, CELL - 4, CELL - 4), radius=6, fill=fill, outline=ink, width=2)
+    text = BLANK_LABELS[kind]
+    font = ImageFont.load_default(size=18 if len(text) == 1 else 11)
+    box = draw.textbbox((0, 0), text, font=font)
+    draw.text(((CELL - (box[2] - box[0])) / 2 - box[0], (CELL - (box[3] - box[1])) / 2 - box[1]), text, font=font, fill=ink)
+    return cell
+
+
+def placeholders(region: str, version: str) -> int:
+    """io 抓不到（``.missing``）或資料裡沒有任何圖的，也列進目錄，圖示、縮圖用 :func:`blank_cell`，標 ``"x"``（``none``／``404``）、
+    沒有包；合併時記進 ``avatar.json`` 的 ``blank``，網頁就不去抓、只說這件沒有圖。圖只在特效裡的（io 沒有 ItemEff）不列。
+    可以重複跑：先拿掉上次加的再加。"""
+    from fetch_avatar_mio import cache_dir, load_list
+
+    cache = cache_dir(region, version)
+    listing = {x["id"]: x for x in load_list(cache, region, version)}
+    catalog = json.loads((MIO / "catalog.json").read_text(encoding="utf-8"))
+    for key in catalog["items"]:
+        catalog["items"][key] = [e for e in catalog["items"][key] if "x" not in e]
+    for kind in ("hair", "face"):
+        catalog[kind] = {i: e for i, e in catalog[kind].items() if "x" not in e}
+    have = {e["id"] for v in catalog["items"].values() for e in v} | {int(i) for k in ("hair", "face") for i in catalog[k]}
+
+    found: dict[int, tuple[str, str | None]] = {}           # ID → (原因, vslot)
+    for path in cache.glob("*.missing"):
+        found[int(path.name.split(".")[0])] = ("404", None)
+    for path in cache.glob("*.json.gz"):
+        item_id = int(path.name.split(".")[0]) if path.name[0].isdigit() else None
+        if item_id is None or item_id in have:
+            continue
+        item = json.loads(gzip.decompress(path.read_bytes()))
+        if avatar_mio.convert(item) is None:
+            found[item_id] = ("none", avatar_mio.vslot(item))
+
+    icons = read_cells(MIO / "icons.png", cell_count(MIO / "icons.png"))
+    thumbs = read_cells(MIO / "thumbs.png", cell_count(MIO / "thumbs.png"))
+    spots = catalog.setdefault("blankCells", {})
+    for kind in BLANK_LABELS:                                # 兩種底圖各放一格，重跑時沿用
+        if kind not in spots:
+            icons.append(blank_cell(kind))
+            thumbs.append(blank_cell(kind))
+            spots[kind] = [len(icons) - 1, len(thumbs) - 1]
+    counts: dict[str, int] = {}
+    for item_id, (why, slot) in sorted(found.items()):
+        name = (listing.get(item_id, {}).get("name") or "").strip()
+        if not name:
+            continue
+        if item_id < 50000:
+            kind = "face" if item_id < 30000 else "hair"
+            label = avatar.style_name(name) if kind == "hair" else avatar_mio.face_style_name(name)
+            catalog[kind][str(item_id)] = {"n": label, "t": spots[why][1], "x": why}
+        else:
+            category = avatar.CATEGORIES.get(f"{item_id:08d}"[1:4])
+            if category is None:
+                continue
+            entry: dict = {"id": item_id, "n": name, "ic": spots[why][0], "x": why}
+            if slot:
+                entry["v"] = slot
+            if category[0] == "weapon":
+                entry["g"] = [30]                             # 網頁的武器類型選單要有一個；反正沒有圖
+            catalog["items"].setdefault(category[0], []).append(entry)
+            catalog["items"][category[0]].sort(key=lambda e: e["id"])
+        counts[why] = counts.get(why, 0) + 1
+    write_cells(MIO / "icons.png", icons)
+    write_cells(MIO / "thumbs.png", thumbs)
+    (MIO / "catalog.json").write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"沒有圖、用替代底圖列出來的：io 沒有圖 {counts.get('none', 0)} 件、io 回 404 {counts.get('404', 0)} 件", file=sys.stderr)
     return 0
 
 
@@ -284,6 +367,7 @@ def merge() -> int:
     mio_icons = read_cells(MIO / "icons.png", cell_count(MIO / "icons.png"))
     cells = read_cells(DIR / "icons.png", icon_base)
     added_items = 0
+    blank: set[int] = set()                     # 列得出來、沒有圖可畫的（替代底圖），網頁不去抓
     for key, entries in catalog["items"].items():
         target = index["items"].setdefault(key, [])
         for entry in entries:
@@ -295,6 +379,8 @@ def merge() -> int:
                 entry["ic"] = len(cells) - 1
             target.append(entry)
             added_items += 1
+            if "x" in entry:
+                blank.add(entry["id"])
         target.sort(key=lambda e: e["id"])
     write_cells(DIR / "icons.png", cells)
 
@@ -314,6 +400,8 @@ def merge() -> int:
         sheets = {c: read_cells(DIR / f"{kind}{c}.png", next_ic) for c in colors}
         for position, item in added + fresh:
             entry = catalog[kind][str(item)]
+            if "x" in entry:
+                blank.add(item)
             if entry.get("t") is not None:
                 sheets[str(color(item))][styles[position]["ic"]] = mio_thumbs[entry["t"]]
         for c, cells_of in sheets.items():
@@ -322,6 +410,7 @@ def merge() -> int:
 
     # 包：放在客戶端的包前面，網頁照順序讀、後面的蓋前面的，同一件客戶端有的就用客戶端的
     index["packs"] = [*catalog["packs"], *[p for p in index["packs"] if not p[0].startswith(PREFIX)]]
+    index["blank"] = sorted(blank)
     split_sheets(index)
     text = json.dumps(index, ensure_ascii=False, separators=(",", ":"))
     OUT.write_text(text, encoding="utf-8")
@@ -351,9 +440,13 @@ def main() -> int:
     parser.add_argument("--region", default="TWMS")
     parser.add_argument("--version", default="256")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
-    parser.add_argument("--merge-only", action="store_true")
+    parser.add_argument("--merge-only", action="store_true", help="只合併，不用原始資料")
+    parser.add_argument("--placeholders", action="store_true", help="只重做沒有圖的那幾件（替代底圖）再合併，不重新轉檔")
     args = parser.parse_args()
-    if not args.merge_only and build(args.region, args.version, args.workers):
+    if args.placeholders:
+        if placeholders(args.region, args.version):
+            return 1
+    elif not args.merge_only and build(args.region, args.version, args.workers):
         return 1
     return merge()
 
