@@ -18,8 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 VERSION_PY = ROOT / "src" / "mapleexp" / "__init__.py"
 INDEX = WEB / "index.html"
-# 順序不能換：道具反查怪物圖鑑，世界圖鑑要怪物與道具，世界地圖要地圖圖鑑
-EXPORTS = ["export_monsterbook", "export_itembook", "export_worldbook", "export_worldmap", "export_mapvocab", "export_avatar", "export_avatar_effects", "export_skillbook", "export_server_names"]
+# 順序不能換：道具反查怪物圖鑑，世界圖鑑要怪物與道具，世界地圖要地圖圖鑑；
+# import_maps_mio 把客戶端匯不出來的地圖（從 maplestory.io 補的）併回剛匯出的各份圖鑑，要排在它們後面
+EXPORTS = ["export_monsterbook", "export_itembook", "export_worldbook", "export_worldmap", "export_mapvocab", "import_maps_mio", "export_avatar", "export_avatar_effects", "export_skillbook", "export_server_names"]
 DATA = [
     "monsterbook.json", "itembook.json", "questbook.json", "npcbook.json", "mapbook.json", "worldmap.json", "mapvocab.json", "avatar.json", "avatar-effects.json", "skillbook.json",
     "mobs", "icons", "npcs", "minimaps", "worldmap", "avatar",
