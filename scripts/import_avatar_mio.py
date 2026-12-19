@@ -90,9 +90,11 @@ def cell_count(path: Path) -> int:
 
 def pack_key(item_id: int) -> str:
     """io 補的放哪一包：跟客戶端一樣分，只是時裝武器 io 的動作、類型都畫齊了，一件兩三百 KB，
-    200 件一包會超過 GitHub 50 MB 的警告線，改成 50 件一包。"""
+    200 件一包會超過 GitHub 50 MB 的警告線，改成 50 件一包。披風補上特效圖之後也會超過，照編號每 500 件分一包。"""
     if item_id >= 1700000:
         return f"{PREFIX}weapon{item_id // 50}"
+    if f"{item_id:08d}"[1:4] == "110":
+        return f"{PREFIX}cape{item_id // 500}"
     return PREFIX + avatar.pack_key(item_id)
 
 
@@ -140,19 +142,40 @@ def face_thumb(books: dict) -> bytes | None:
 
 
 def build_one(path: str) -> tuple | None:
-    """一件：``(ID, JSON, WebP, 圖示或縮圖 PNG, 武器類型, vslot)``；轉不出來回傳 ``(ID, None, 原因)``。在子行程跑。"""
+    """一件：``(ID, JSON, WebP, 圖示或縮圖 PNG, 武器類型, vslot, 特效定位)``；轉不出來回傳 ``(ID, None, 原因)``。在子行程跑。
+
+    圖只做在特效裡的（一般部位都是 1×1 的空圖）改讀 io 的 ``itemEffects``（:func:`mapleexp.avatar_mio.collect_effect`），
+    特效定位照 :func:`mapleexp.avatar_mio.effect_meta` 猜，跟客戶端一樣放進 ``avatar-effects.json``。"""
     from PIL import Image
     from export_avatar import pack
 
     item_id = int(Path(path).name.split(".")[0])
     item = json.loads(gzip.decompress(Path(path).read_bytes()))
     converted = avatar_mio.convert(item)
-    if converted is None:
+    entries = avatar_mio.effect_entries(item)
+    if converted is None and not entries:
         return item_id, None, "沒有圖"
-    data, parts = converted
+    data, parts = converted or ({"a": {}}, avatar_mio.Parts())
+    sizes = [Image.open(io.BytesIO(row["png"])).size for row in parts.rows]
+    fx = None
+    if not sizes or avatar_mio.is_blank(sizes):
+        if not entries:
+            return item_id, None, "圖在特效裡（io 沒有）"
+        category = avatar.CATEGORIES.get(f"{item_id:08d}"[1:4], ("",))[0]
+        first = len(parts.rows)                     # 這之後加的部位是特效的
+        effect, _ = avatar_mio.collect_effect(item, parts, avatar.EFFECT_OVER)
+        if "default" not in effect:
+            return item_id, None, "特效對不上"
+        row = parts.rows[effect["default"][0][0]]
+        size = Image.open(io.BytesIO(row["png"])).size
+        fx = avatar_mio.effect_meta(category, list(effect), size, tuple(row["origin"]))
+        behind = fx["default"][1] < 0
+        for rows in effect.values():                # 部位的圖層照正面那段畫在前面還是後面（網頁有定位就照定位）
+            for index, _ in rows:
+                if index >= first:
+                    parts.rows[index]["z"] = avatar.EFFECT_BELOW if behind else avatar.EFFECT_OVER
+        data["e"] = effect
     crops = [Image.open(io.BytesIO(row["png"])).convert("RGBA") for row in parts.rows]
-    if avatar_mio.is_blank([c.size for c in crops]):
-        return item_id, None, "圖在特效裡（io 沒有）"
     spots, sheet = pack(crops)
     data["p"] = [[*spot, c.width, c.height, *row["origin"], row["z"], row["map"]] for spot, c, row in zip(spots, crops, parts.rows)]
     buffer = io.BytesIO()
@@ -164,7 +187,8 @@ def build_one(path: str) -> tuple | None:
         picture = hair_thumb(books)
     else:
         picture = avatar_mio.icon_png(item)
-    return item_id, json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), buffer.getvalue(), picture, sorted(data.get("w", {})), avatar_mio.vslot(item)
+    return (item_id, json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), buffer.getvalue(), picture,
+            sorted(data.get("w", {})), avatar_mio.vslot(item), fx)
 
 
 def build(region: str, version: str, workers: int) -> int:
@@ -180,7 +204,7 @@ def build(region: str, version: str, workers: int) -> int:
         link.update(entry.get("l") or {})
 
     packs: dict[str, list[tuple[int, bytes, bytes]]] = {}
-    catalog: dict = {"source": f"maplestory.io {region} {version}", "items": {}, "hair": {}, "face": {}}
+    catalog: dict = {"source": f"maplestory.io {region} {version}", "items": {}, "hair": {}, "face": {}, "fx": {}}
     icons, thumbs = [], []
     skipped: dict[str, int] = {}
     total = 0
@@ -190,7 +214,9 @@ def build(region: str, version: str, workers: int) -> int:
             if body is None:
                 skipped[result[2]] = skipped.get(result[2], 0) + 1
                 continue
-            _, _, webp, picture, groups, slot = result
+            _, _, webp, picture, groups, slot, fx = result
+            if fx:
+                catalog["fx"][str(item_id)] = fx
             name = names.get(item_id) or ""
             if not name:
                 skipped["沒有名字"] = skipped.get("沒有名字", 0) + 1
@@ -340,6 +366,24 @@ def split_sheets(index: dict) -> None:
     index["sheet"] = SHEET
 
 
+EFFECTS = WEB / "avatar-effects.json"
+
+
+def merge_effects() -> None:
+    """io 補的特效定位（``catalog.json`` 的 ``fx``）併進 ``web/avatar-effects.json``；客戶端有的那件以客戶端為準。
+    ``scripts/export_avatar_effects.py`` 從客戶端重寫這個檔之後也會叫這段。"""
+    if not (MIO / "catalog.json").exists() or not EFFECTS.exists():
+        return
+    fx = json.loads((MIO / "catalog.json").read_text(encoding="utf-8")).get("fx") or {}
+    data = json.loads(EFFECTS.read_text(encoding="utf-8"))
+    index = json.loads(OUT.read_text(encoding="utf-8"))
+    client = {i for name, entries in index["packs"] if not name.startswith(PREFIX) for i, _, _ in entries}
+    # 上次併進來的（在 fx 裡、客戶端沒有的）先拿掉，再照這次的 fx 加
+    merged = {k: v for k, v in data.items() if k not in fx or int(k) in client}
+    merged.update({k: v for k, v in fx.items() if int(k) not in client})
+    EFFECTS.write_text(json.dumps(dict(sorted(merged.items(), key=lambda kv: int(kv[0]))), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
 def merge() -> int:
     """把 ``web/avatar-mio/`` 併進 ``web/avatar.json``。可以重複跑：上一次併進去的先拿掉再併。
 
@@ -411,6 +455,7 @@ def merge() -> int:
     # 包：放在客戶端的包前面，網頁照順序讀、後面的蓋前面的，同一件客戶端有的就用客戶端的
     index["packs"] = [*catalog["packs"], *[p for p in index["packs"] if not p[0].startswith(PREFIX)]]
     index["blank"] = sorted(blank)
+    merge_effects()
     split_sheets(index)
     text = json.dumps(index, ensure_ascii=False, separators=(",", ":"))
     OUT.write_text(text, encoding="utf-8")

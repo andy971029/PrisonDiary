@@ -11,8 +11,8 @@ io 沒有 ``Effect/ItemEff`` 的特效圖，圖只放在特效裡的時裝（每
 from __future__ import annotations
 
 import base64
-import re
 import hashlib
+import re
 from typing import Any
 
 from mapleexp import avatar
@@ -142,3 +142,98 @@ _FACE_COLOR_SUFFIX = re.compile(r"\s*[（(][^()（）]{0,4}色[^()（）]{0,2}[)
 def face_style_name(name: str) -> str:
     """io 的臉型名稱帶顏色（``黑色很搶眼臉型``、``朦朧眼神整形(黑色瞳)``）：拿掉，同一款各色才是同一個名字。"""
     return avatar.style_name(_FACE_COLOR_SUFFIX.sub("", name.strip())) or name.strip()
+
+
+# ---------- 特效（ItemEff）----------
+# 圖只做在特效裡的時裝（翅膀、光環、耳朵…），io 把特效放在 ``itemEffects.entries.effect``：一串沒有名字的段，每段是一個動作的格
+# （圖、錨點，有些有每格毫秒），沒有 pos（對眉心或腳底）與 z（前後）。拿客戶端也有特效的 50 件比對過：
+# 段照動作名稱的字母順序排（名稱除了紙娃娃的動作還有 ladder2、rope2），連到別的動作的段 io 會省略，所以段數少的
+# 不一定是從頭照字母排。常見的段數各有固定的組合，用「哪幾段的圖一樣」分辨（梯子、繩子是背面，各段一樣；趴下兩段一樣）。
+# 對不上的只用正面那段（default），每個動作都用它。
+
+EFFECT_NAMES = sorted({*avatar.EFFECT_ACTIONS, "ladder2", "rope2"})
+_ALL = sorted(avatar.EFFECT_ACTIONS)
+
+# 段數 → [(名稱, 要一樣的段, 要不一樣的段)]，照順序試，第一個符合的算數
+_TEMPLATES: dict[int, list[tuple[list[str], list[tuple[int, ...]], list[tuple[int, int]]]]] = {
+    1: [(["default"], [], [])],
+    3: [(["default", "ladder", "rope"], [(1, 2)], [])],
+    4: [(["backDefault", "default", "ladder", "rope"], [(0, 2, 3)], [(0, 1)])],
+    5: [(["default", "ladder", "ladder2", "rope", "rope2"], [(1, 2, 3, 4)], []),
+        (["default", "ladder", "prone", "proneStab", "rope"], [(1, 4), (2, 3)], [(1, 2)])],
+    6: [(["backDefault", "default", "ladder", "prone", "proneStab", "rope"], [(0, 2, 5), (3, 4)], [(0, 1)])],
+    7: [(["default", "ladder", "ladder2", "rope", "rope2", "walk1", "walk2"], [(1, 2, 3, 4), (5, 6)], [(4, 5)]),
+        (["default", "ladder", "ladder2", "prone", "proneStab", "rope", "rope2"], [(1, 2), (3, 4), (5, 6)], [(2, 3)])],
+    9: [(["default", "ladder", "ladder2", "prone", "proneStab", "rope", "rope2", "walk1", "walk2"], [(1, 2), (3, 4), (7, 8)], [(2, 3)])],
+    35: [(_ALL, [], [])],
+    37: [(sorted({*_ALL, "ladder2", "rope2"}), [], [])],
+}
+
+
+def effect_names(signatures: list[Any]) -> tuple[list[str | None], bool]:
+    """io 特效每段是哪個動作：``(名稱, 是不是整串都對上)``。*signatures* 是每段的指紋（同一串圖就相等）。
+
+    整串對上的照樣板給名字；對不上的只認正面那段：字母順序裡排在 default 前面的只有 alert、backDefault，
+    段數 20 以上的通常是從 alert 開始的整串，default 在第 2 段，其他的在第 1 段。"""
+    n = len(signatures)
+    for names, same, differ in _TEMPLATES.get(n, []):
+        if all(len({signatures[i] for i in group}) == 1 for group in same) and all(signatures[a] != signatures[b] for a, b in differ):
+            return list(names), True
+    out: list[str | None] = [None] * n
+    if n:
+        out[1 if n >= 20 else 0] = "default"
+    return out, False
+
+
+def effect_signature(entry: dict) -> tuple:
+    """一段的指紋：每格圖的雜湊與錨點。"""
+    return tuple((hashlib.sha1((f.get("image") or "").encode("ascii")).hexdigest(), (f.get("origin") or {}).get("x"), (f.get("origin") or {}).get("y"))
+                 for f in entry.get("frames") or [] if isinstance(f, dict))
+
+
+def effect_entries(item: dict) -> list[dict]:
+    effects = ((item.get("itemEffects") or {}).get("entries") or {}).get("effect")
+    return [e for e in effects if isinstance(e, dict)] if isinstance(effects, list) else []
+
+
+def collect_effect(item: dict, parts: Parts, z: str) -> tuple[dict[str, list[list[int]]], bool]:
+    """io 的特效 → 紙娃娃的 ``e``（動作 → 每格 ``[部位, 毫秒]``）與是不是整串都認得。只收紙娃娃用得到的動作名稱。"""
+    entries = effect_entries(item)
+    names, whole = effect_names([effect_signature(e) for e in entries])
+    out = {}
+    for name, entry in zip(names, entries):
+        if name not in avatar.EFFECT_ACTIONS:
+            continue
+        rows = []
+        for frame in entry.get("frames") or []:
+            if not isinstance(frame, dict):
+                continue
+            index = parts.add({**frame, "position": z, "mapOffset": {}})
+            if index is not None:
+                delay = frame.get("delay")
+                rows.append([index, delay if isinstance(delay, int) and delay > 0 else avatar.EFFECT_DELAY])
+        if rows:
+            out[name] = rows
+    return out, whole
+
+
+_BACK = {"backDefault", "ladder", "rope"}
+
+
+def effect_meta(category: str, actions: list[str], size: tuple[int, int], origin: tuple[int, int]) -> dict[str, list[int]]:
+    """io 沒有的 pos、z（見 :func:`mapleexp.avatar.effect_meta`），照客戶端 56 件有特效的時裝統計的規則猜：
+
+    - 帽子、臉飾這類：都是對眉心、畫在前面（客戶端的帽子 9 成以上是 [1, 2]）。
+    - 鞋子：對腳底、畫在後面（[0, -1]）。
+    - 披風（翅膀、光環）：正面那段的原點落在圖的下緣附近（原點 y ≥ 圖高 0.75 倍）是從腳底往上長的，對腳底；
+      不然對眉心。正面、趴下畫在後面，背對鏡頭的（梯子、繩子、背面）畫在前面；原點在圖左邊外面的（跟在旁邊的小東西）
+      都畫在前面。拿客戶端 56 件逐個動作比，對眉心或腳底約 9 成猜對。
+    *category* 是紙娃娃的類別鍵（``cap``、``cape``…），*size*、*origin* 是正面那段第一格的圖。"""
+    if category == "shoes":
+        return {a: [0, -1] for a in actions}
+    if category != "cape":
+        return {a: [1, 2] for a in actions}
+    pos = 0 if size[1] > 0 and origin[1] >= 0.75 * size[1] else 1
+    if origin[0] < 0:                               # 原點在圖的左邊外面：跟在旁邊飄的小東西，客戶端都畫在前面
+        return {a: [pos, 1] for a in actions}
+    return {a: [pos, 2 if a in _BACK else -2] for a in actions}

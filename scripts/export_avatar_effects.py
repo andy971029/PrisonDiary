@@ -52,6 +52,10 @@ def main() -> int:
     OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     actions = [pos for meta in data.values() for pos, _z in meta.values()]
     print(f"{len(data)} 件有特效的時裝、{len(actions)} 個動作（{sum(actions)} 個對眉心，其餘對腳底） -> {OUT}（{OUT.stat().st_size / 1024:.1f} KB）")
+    # 從 maplestory.io 補的時裝的特效定位（web/avatar-mio/catalog.json 的 fx）併回去，客戶端有的以客戶端為準
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import import_avatar_mio
+    import_avatar_mio.merge_effects()
     return 0
 
 

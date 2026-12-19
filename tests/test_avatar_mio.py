@@ -115,5 +115,46 @@ class MergeStylesTest(unittest.TestCase):
         self.assertEqual(fresh, [(1, 30105), (1, 30107)])
 
 
+class EffectTest(unittest.TestCase):
+    """io 特效的段沒有名字：照段數與「哪幾段一樣」對到動作，對不上的只用正面那段。"""
+
+    def test_full_lists_follow_alphabetical_order(self):
+        names, whole = avatar_mio.effect_names(list(range(35)))
+        self.assertTrue(whole)
+        self.assertEqual(names[:3], ["alert", "backDefault", "default"])
+        self.assertEqual(names[-1], "walk2")
+
+    def test_short_lists_are_told_apart_by_which_entries_match(self):
+        # 背面、梯子、繩子同一張；趴下兩段同一張
+        self.assertEqual(avatar_mio.effect_names(["B", "F", "B", "P", "P", "B"]),
+                         (["backDefault", "default", "ladder", "prone", "proneStab", "rope"], True))
+        self.assertEqual(avatar_mio.effect_names(["F", "L", "L", "P", "P", "R", "R"])[0][3], "prone")
+        self.assertEqual(avatar_mio.effect_names(["F", "B", "B", "B", "B", "W", "W"])[0][5], "walk1")
+        self.assertEqual(avatar_mio.effect_names(["F", "B", "B"]), (["default", "ladder", "rope"], True))
+
+    def test_unknown_layouts_keep_only_the_front(self):
+        self.assertEqual(avatar_mio.effect_names(["F", "X"]), (["default", None], False))
+        self.assertEqual(avatar_mio.effect_names(["F", "A", "B"]), (["default", None, None], False))
+        self.assertEqual(avatar_mio.effect_names(list(range(27)))[0][:2], [None, "default"])   # 從 alert 開始的長串
+
+    def test_collect_keeps_doll_actions_with_their_delays(self):
+        frame = {"image": PNG_A, "origin": {"x": 4, "y": 9}, "position": "0", "mapOffset": {}}
+        item = {"itemEffects": {"entries": {"effect": [
+            {"frames": [{**frame, "delay": 150}, frame]}, {"frames": [frame]}, {"frames": [frame]}]}}}
+        parts = avatar_mio.Parts()
+        effect, whole = avatar_mio.collect_effect(item, parts, "itemEffectOver")
+        self.assertTrue(whole)                          # 3 段、後兩段一樣：default、ladder、rope
+        self.assertEqual(sorted(effect), ["default", "ladder", "rope"])
+        self.assertEqual([ms for _, ms in effect["default"]], [150, 100])
+
+    def test_placement_guess(self):
+        self.assertEqual(avatar_mio.effect_meta("cap", ["default"], (40, 40), (10, 30)), {"default": [1, 2]})
+        self.assertEqual(avatar_mio.effect_meta("shoes", ["walk1"], (40, 40), (10, 30)), {"walk1": [0, -1]})
+        wings = avatar_mio.effect_meta("cape", ["default", "ladder"], (160, 90), (70, 40))
+        self.assertEqual(wings, {"default": [1, -2], "ladder": [1, 2]})
+        self.assertEqual(avatar_mio.effect_meta("cape", ["default"], (150, 130), (70, 110)), {"default": [0, -2]})   # 從腳底往上長
+        self.assertEqual(avatar_mio.effect_meta("cape", ["default"], (40, 35), (-30, 7)), {"default": [1, 1]})     # 跟在旁邊
+
+
 if __name__ == "__main__":
     unittest.main()
