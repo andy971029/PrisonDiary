@@ -16,3 +16,6 @@ server/discord_webhook.txt
 CLAUDE.md
 CLAUDE.local.md
 .claude/
+
+# maplestory.io 抓下來的原始資料（scripts/fetch_avatar_mio.py），很大，不進版本控制
+.cache/

@@ -251,8 +251,9 @@ def main() -> int:
     if effects is None:
         print("找不到 Effect/ItemEff，圖放在特效裡的時裝（不少披風）會是空的", file=sys.stderr)
     DIR.mkdir(exist_ok=True)
-    for stale in DIR.iterdir():                     # 下架的時裝不要留著
-        stale.unlink()
+    for stale in DIR.iterdir():                     # 下架的時裝不要留著；mio- 開頭的是從 maplestory.io 補的，留著等最後併回去
+        if not stale.name.startswith("mio-"):
+            stale.unlink()
 
     unknown: dict[str, int] = {}
     def note(tree: object) -> None:
@@ -343,7 +344,9 @@ def main() -> int:
           f"{DIR.relative_to(ROOT)}/: {written} 件併成 {len(index)} 包，{total / 1048576:.0f} MB")
     if unknown:
         print(f"這些圖層不在 avatar.ORDER 裡，先畫在最上層，請補進去：{unknown}", file=sys.stderr)
-    return 0
+    # 客戶端沒有、從 maplestory.io 補的時裝（web/avatar-mio/）併回去，客戶端有的那件以客戶端為準
+    import import_avatar_mio
+    return import_avatar_mio.merge()
 
 
 if __name__ == "__main__":

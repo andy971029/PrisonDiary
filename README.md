@@ -87,6 +87,7 @@ src/mapleexp/
 ├── monsterbook.py    把數值、圖鑑、名稱表合成 web/monsterbook.json
 ├── worldbook.py      把任務、NPC、地圖的資料與名稱表合成 web/questbook.json、npcbook.json、mapbook.json
 ├── worldmap.py       把世界地圖的結構、字串與圖集位置合成 web/worldmap.json
+├── avatar_mio.py     把 maplestory.io 的時裝部位資料轉成紙娃娃的格式
 ├── win32/capture.py  只有型別的替身；真正的擷取由瀏覽器的 getDisplayMedia 做
 └── builtin_templates.json   內建字元模板
 scripts/
@@ -99,6 +100,8 @@ scripts/
 ├── export_avatar.py       從本機客戶端匯出時裝紙娃娃的資料與圖
 ├── export_avatar_effects.py  從本機客戶端匯出紙娃娃特效的定位（每個動作對眉心還是腳底、前後）
 ├── export_skillbook.py    從本機客戶端匯出職業與技能，加上技能圖示的圖集（圖示要 UnityPy，文字不用）
+├── fetch_avatar_mio.py    從 maplestory.io 抓客戶端沒有的時裝部位資料（存在 .cache/mio/）
+├── import_avatar_mio.py   把抓下來的時裝轉好、併進紙娃娃（web/avatar-mio/、web/avatar/mio-*.bin）
 ├── publish_avatar.py      把紙娃娃資料推到 PrisonDiary-avatar（它的 Pages 提供網站上的紙娃娃）
 ├── export_server_names.py      從 mapvocab.json、mapbook.json 與 jobvocab 產生後端的合法名稱清單 server/names.json
 ├── update_data.py      照順序重跑上面的匯出、列數量變化、跑測試，問過才發布（update_data.bat 跑這支）
@@ -114,6 +117,8 @@ server/
 跟練功助手、圖鑑同一層的分頁。選膚色、髮型、臉型與時裝（帽子、臉飾、眼飾、耳環、上衣、套服、褲裙、鞋子、手套、盾牌、披風、武器），角色在瀏覽器裡即時疊出來並播放動畫：站立、走路、警戒、跳躍、飛行、坐下、趴下、爬梯子、爬繩子、治療，加上 21 種攻擊（單手揮、雙手揮、長柄揮、單手刺、雙手刺、射擊與趴下刺）。時裝武器的武器類型跟遊戲一樣：武器有 `exceptLinkCashWeaponData` 的只能當自己有圖的類型，沒有的照客戶端 `LinkCashWeaponData` 什麼類型都能用（借 30 那組圖）。換武器時沿用上次選的類型，不支援就用第一個；每個類型會用的攻擊姿勢是匯出時從一般武器統計的，不用的、或這件武器沒畫的攻擊標成虛線。分類最左邊的「全部」把髮型、臉型、各類時裝放在一起搜尋。髮型、臉型的顏色與膚色在搜尋框旁的「調色盤」裡換（左邊是膚色、臉型、髮型合起來的預覽，右邊髮型、臉型各一框選顏色與混色，最下面是膚色；清單裡的髮型、臉型縮圖也跟著換成那個顏色與混色，縮圖每個顏色一張 `hair<色>.png`、`face<色>.png`），也可以選一個「混色」，跟遊戲的混合染髮、混合瞳色一樣以 50：50 疊上同款式的另一個顏色。限定性別的會在格子右上角標 ♂ / ♀：時裝跟遊戲一樣看編號千位數（0 男、1 女）；髮型、臉型客戶端沒有性別資料，照 maplestory.io 台版資料每段編號的 `requiredGender`（最早那批髮型 30、31、40、41 與臉型 20、21 不限）。背景可以換成購物商場試穿的幾張。抓資料、抓剛換上那幾件的圖時，預覽畫面整塊蓋一層「載入中」的遮罩。穿著的時裝列在畫布左邊，點 ✕ 脫掉；「隨機」每個部位各抽一件時裝、髮型與臉型也各抽一款（膚色、髮色與瞳色不動；套服跟上衣＋褲裙二選一，抽到雙手武器就不拿盾牌，性別篩選開著就只抽那個性別能用的）；畫布下面有四個儲存格，右上角存目前的造型、點格子套用，「恢復原狀」回到套用中的那格。打開「鍵盤模式」可以用鍵盤操作角色：← → 走路、↓ 趴下、↑ 爬梯子或繩子（要碰到）、Ctrl 攻擊（照武器類型的招式輪流，每種三次，打完警戒 5 秒）、Alt 跳躍、X 坐下；關著時用「展開動作面板」挑動作。穿搭、儲存格都記在瀏覽器裡。
 
 資料是 `scripts/export_avatar.py` 從客戶端匯出的快照：`web/avatar.json` 是目錄，`web/avatar/` 裡是幾十個 `.bin` 包（每件的部位表與圖集接在一起，`avatar.json` 記每件在哪一包哪一段），網頁用 Range 只抓選到的那件；`back<N>.<hash>.webp` 是購物商場試穿視窗的背景（`avatar.json` 的 `backs`），畫布就用它的大小。網站上這些資料不跟主站一起部署（太大會讓 GitHub Pages 卡住），而是由 `scripts/publish_avatar.py` 推到另一個 repo `PrisonDiary-avatar`，從它的 Pages 讀；`update_data.bat` 發布時紙娃娃有變會自動推。部位靠客戶端的骨架點對位；圖放在特效裡的時裝（翅膀、跟在旁邊的小動物、頭上飄的裝飾）沒有骨架點，照客戶端每個動作的 `pos` 定位：是 1 就把圖的原點對在眉心，不是就水平對肚臍、垂直對腳底，前後也照那個動作的 `z`（這兩個值另外匯成 `web/avatar-effects.json`，`scripts/export_avatar_effects.py`；規則是拿 maplestory.io 畫的圖對出來的）；客戶端找不到圖層前後與圖層佔用欄位的表：圖層前後（`src/mapleexp/avatar.py` 的 `ORDER`，匯進 `avatar.json` 的 `order`）照 maplestory.io 的 GMS v83 `zmap`，客戶端多出來的圖層名稱手插在最像的那層旁邊；帽子遮頭髮的網頁 `dollHidden` 是依名稱手排的，少數搭配可能跟遊戲裡不一樣。匯出時遇到不認得的圖層會印出來提醒補進 `ORDER`。站立、走路用第 1 還是第 2 組看武器類型（雙手劍、雙手斧、雙手棍、槍、矛、弩站著是 `stand2`），匯出時從一般武器的 `info/stand`、`info/walk` 統計成 `avatar.json` 的 `stances`。一套造型的檔案讀失敗會隔一下再抓兩次，伸展台不會把少一件的結果留著。
+
+客戶端沒有的時裝、髮型、臉型，從 maplestory.io 的台版資料（TWMS 256）補：`scripts/fetch_avatar_mio.py`（不給 ID 清單就挑 io 道具清單裡紙娃娃還沒有的：有名字的髮型、臉型與有分類的現金時裝）把每件的部位資料抓到 `.cache/mio/`（gitignored；同時 2～4 條連線、遇到 429／5xx 退避，中斷了重跑會接著抓），`scripts/import_avatar_mio.py` 轉成跟客戶端匯出一樣的格式：包放在 `web/avatar/mio-*.bin`，目錄、圖示、縮圖放在 `web/avatar-mio/`（`catalog.json`、`icons.png`、`thumbs.png`），再併進 `web/avatar.json`（`--merge-only` 只併、不用原始資料）。io 的部位資料跟客戶端是同一套（錨點、骨架點、圖層名稱），拿客戶端有的幾件比過是一樣的；差別是 io 沒有頭髮陰影（`hairShade`）與 `Effect/ItemEff` 的特效圖，圖只放在特效裡的時裝轉不出來、跳過；時裝武器 io 沒有 `exceptLinkCashWeaponData`，一律照客戶端的連結表借圖。`scripts/export_avatar.py` 重新從客戶端匯出時會保留 `mio-` 開頭的包，最後自動併回去，同一件客戶端有的以客戶端為準（客戶端的包排在後面，網頁照順序讀、後面的蓋前面的）。合併可以重複跑：`web/avatar-mio/merged.json` 記著合併前的圖示格數、款式數與合併後 `avatar.json` 的雜湊，對得上就先退回合併前再併。這批不管經典版以後會不會出，台版有的都收。
 
 ## 更新圖鑑資料
 
