@@ -1306,7 +1306,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.61.0</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.61.1</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1828,6 +1828,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.61.1", "date": "2026-12-19", "notes": ["紙娃娃清單的圖示、髮型臉型縮圖改成捲到哪裡才載哪裡，打開紙娃娃不用先等十幾 MB 的圖，第一次打開快很多。"]},
   {"v": "0.61.0", "date": "2026-12-19", "notes": ["紙娃娃大幅擴充：從台版資料補進遊戲客戶端裡沒有的時裝 6,582 件、髮型近千款、臉型四百多款（不管經典版以後會不會出，台版有的都收）。", "補進來的髮型少了頭髮陰影那一層，看起來會比原本的稍微平一點；少數圖只做在特效裡的時裝（部分翅膀、披風）沒辦法補。", "時裝圖示和髮型、臉型縮圖變多了，第一次打開紙娃娃會載得比較久。"]},
   {"v": "0.60.7", "date": "2026-12-19", "notes": ["殘暴炎魔的手臂和第一、二階段，還有巴洛古的各個部件，現在不用打開「含沒有圖鑑卡的怪」，在怪物圖鑑裡就看得到。"]},
   {"v": "0.60.6", "date": "2026-12-18", "notes": ["怪物圖鑑裡的殘暴炎魔（連同手臂）和 Lv.105 的巴洛古（連同部件）改成已開放，打牠們的地圖遊戲資料裡沒有，所以出現地圖那裡改寫一句說明。牠們掉的東西也會出現在道具、裝備的「會掉的怪」裡。"]},
@@ -6167,10 +6168,23 @@ function dollRenderCats() {
   const tabs = [["all", "全部"], ["hair", "髮型"], ["face", "臉型"], ...doll.index.cats.filter(([cat]) => doll.index.items[cat].length)];
   $("doll-cats").innerHTML = tabs.map(([cat, label]) => `<button role="tab" type="button" data-doll-cat="${cat}" aria-selected="${cat === doll.cat}">${esc(label)}</button>`).join("");
 }
-function dollIcon(sheet, ic) {
+// 圖示、縮圖的圖集切成一段一段的 WebP（avatar.json 的 sheet 是一段幾格），lazy 的先不放圖，
+// 捲到看得見才由 dollIconSeen 補上：上萬格的清單只載捲到的那幾段。沒有 sheet（舊資料）就讀整張 PNG
+function dollIcon(sheet, ic, lazy = false) {
   if (ic == null) return "<i></i>";
-  return `<i style="background:url(${DOLL_BASE}avatar/${sheet}.png) -${ic % DOLL_COLS * DOLL_CELL}px -${Math.floor(ic / DOLL_COLS) * DOLL_CELL}px"></i>`;
+  const per = doll.index?.sheet || 0, at = per ? ic % per : ic;
+  const bg = `url(${DOLL_BASE}avatar/${per ? `${sheet}.${Math.floor(ic / per)}.webp` : `${sheet}.png`}) -${at % DOLL_COLS * DOLL_CELL}px -${Math.floor(at / DOLL_COLS) * DOLL_CELL}px`;
+  return lazy ? `<i data-bg="${bg}"></i>` : `<i style="background:${bg}"></i>`;
 }
+const dollIconSeen = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    const icon = entry.target;
+    icon.style.background = icon.dataset.bg;
+    delete icon.dataset.bg;
+    dollIconSeen.unobserve(icon);
+  }
+}, { root: $("doll-grid"), rootMargin: "400px 0px" });
 // 時裝限定性別跟遊戲一樣看編號的千位數：0 限男、1 限女，其他男女都能穿（客戶端沒有另外的欄位）
 // 髮型、臉型客戶端沒有性別資料，照 maplestory.io（台版）每段編號的 requiredGender；最早那批（髮型 30、31、40、41，臉型 20、21）不限。
 // 臉型 26、27 它標反了：26 是 25 的女版（亞當／夏娃、俏魔女、蘿莉），27 是 28 的男版（碳酸少年／少女），照名字改過來
@@ -6191,10 +6205,10 @@ function dollRenderGrid() {
   const tint = { hair: dollColorOf("hair", doll.hair), face: dollColorOf("face", doll.face) };
   const styleCell = (kind, s) => {
     const ids = Object.values(s.c), color = s.c[tint[kind]] != null ? tint[kind] : Object.keys(s.c)[0], mix = doll.mix[kind];
-    const over = mix != null && mix !== Number(color) && s.c[mix] != null ? dollIcon(kind + mix, s.ic).replace("<i ", '<i class="doll-mix" ') : "";
-    return `<button type="button" data-doll-style="${ids[0]}" data-doll-kind="${kind}"${ids.includes(doll[kind]) ? ' class="on"' : ""}>${dollSex(ids[0], kind)}<span class="doll-ic">${dollIcon(kind + color, s.ic)}${over}</span><b>${esc(s.n)}</b></button>`;
+    const over = mix != null && mix !== Number(color) && s.c[mix] != null ? dollIcon(kind + mix, s.ic, true).replace("<i ", '<i class="doll-mix" ') : "";
+    return `<button type="button" data-doll-style="${ids[0]}" data-doll-kind="${kind}"${ids.includes(doll[kind]) ? ' class="on"' : ""}>${dollSex(ids[0], kind)}<span class="doll-ic">${dollIcon(kind + color, s.ic, true)}${over}</span><b>${esc(s.n)}</b></button>`;
   };
-  const itemCell = (it, c = cat) => `<button type="button" data-doll-item="${it.id}"${doll.worn[c] === it.id ? ' class="on"' : ""}>${dollSex(it.id)}${dollIcon("icons", it.ic)}<b>${esc(it.n)}</b></button>`;
+  const itemCell = (it, c = cat) => `<button type="button" data-doll-item="${it.id}"${doll.worn[c] === it.id ? ' class="on"' : ""}>${dollSex(it.id)}${dollIcon("icons", it.ic, true)}<b>${esc(it.n)}</b></button>`;
   let cells, total;
   if (cat === "all") {
     // 全部：髮型、臉型，再接著各類時裝（不含膚色）
@@ -6210,7 +6224,9 @@ function dollRenderGrid() {
     total = list.length;
     cells = list.filter(itemHit).map((it) => itemCell(it));
   }
+  dollIconSeen.disconnect();
   $("doll-grid").innerHTML = cells.join("") || '<p class="note">找不到符合的項目。</p>';
+  for (const icon of $("doll-grid").querySelectorAll("i[data-bg]")) dollIconSeen.observe(icon);
   $("doll-count").textContent = cells.length === total ? `${total} 項` : `${cells.length} / ${total} 項`;
   if ($("doll-palette").open) dollRenderPalette();
 }

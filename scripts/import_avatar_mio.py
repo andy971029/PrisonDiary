@@ -237,6 +237,24 @@ def build(region: str, version: str, workers: int) -> int:
 # ---------- 合併 ----------
 
 STATE = MIO / "merged.json"
+SHEET = 448                     # 切段的格數：8 列（288 像素高），一段 WebP 一兩百 KB
+
+
+def split_sheets(index: dict) -> None:
+    """圖示與髮型、臉型縮圖的整張 PNG 切成一段段 WebP（``icons.3.webp``：第 3 段，``SHEET`` 格一段），
+    ``avatar.json`` 記 ``sheet``。網頁清單只載捲到的那幾段，不用先等整張幾 MB 的圖；整張 PNG 留在 repo
+    給下次合併用，不發布（``publish_avatar.py`` 跳過 PNG）。"""
+    from PIL import Image
+
+    height = SHEET // COLS * CELL
+    for png in sorted(DIR.glob("*.png")):
+        for stale in DIR.glob(f"{png.stem}.*.webp"):
+            stale.unlink()
+        sheet = Image.open(png).convert("RGBA")
+        for part in range(-(-sheet.height // height)):
+            sheet.crop((0, part * height, sheet.width, min(sheet.height, (part + 1) * height))).save(
+                DIR / f"{png.stem}.{part}.webp", "WEBP", lossless=True, quality=100, method=6)
+    index["sheet"] = SHEET
 
 
 def merge() -> int:
@@ -245,6 +263,9 @@ def merge() -> int:
     ``merged.json`` 記合併前各張圖集有幾格、款式有幾款與合併後 ``avatar.json`` 的雜湊；``avatar.json`` 的雜湊對得上，
     表示是上次併過的那份，先退回合併前；對不上（客戶端剛重新匯出）就當作乾淨的。"""
     if not (MIO / "catalog.json").exists():
+        index = json.loads(OUT.read_text(encoding="utf-8"))
+        split_sheets(index)
+        OUT.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         return 0
     catalog = json.loads((MIO / "catalog.json").read_text(encoding="utf-8"))
     text = OUT.read_text(encoding="utf-8")
@@ -301,6 +322,7 @@ def merge() -> int:
 
     # 包：放在客戶端的包前面，網頁照順序讀、後面的蓋前面的，同一件客戶端有的就用客戶端的
     index["packs"] = [*catalog["packs"], *[p for p in index["packs"] if not p[0].startswith(PREFIX)]]
+    split_sheets(index)
     text = json.dumps(index, ensure_ascii=False, separators=(",", ":"))
     OUT.write_text(text, encoding="utf-8")
     STATE.write_text(json.dumps({"hash": hashlib.sha1(text.encode("utf-8")).hexdigest(), "icons": icon_base, "styles": style_base}), encoding="utf-8")

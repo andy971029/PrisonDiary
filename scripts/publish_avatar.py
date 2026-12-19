@@ -60,7 +60,9 @@ def main() -> int:
                 path.unlink()
         (site / "avatar").mkdir(exist_ok=True)
         for path in (WEB / "avatar").iterdir():
-            shutil.copy2(path, site / "avatar" / path.name)
+            # 整張的 PNG 圖集網頁不讀（讀切好的 .webp 段），只是留給下次合併用的
+            if path.suffix != ".png":
+                shutil.copy2(path, site / "avatar" / path.name)
         shutil.copy2(WEB / "avatar.json", site / "avatar.json")
         (site / ".nojekyll").write_text("", encoding="utf-8")           # 原封不動地提供，不要 Jekyll 處理
         (site / "README.md").write_text(
