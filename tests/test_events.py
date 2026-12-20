@@ -67,6 +67,18 @@ class ParseTest(unittest.TestCase):
         self.assertNotIn("名稱", out["hair"]["names"])
         self.assertEqual(out["hair"]["period"], "2026/12/17(四)維護後~2026/12/30(三)23:59")
 
+    def test_royal_records_male_and_female_sections(self):
+        out = app.parse_event_page(self.detail(18938), "royal")
+        hair, face = out["hair"]["sex"], out["face"]["sex"]
+        self.assertEqual(hair["黑色守護髮型"], [0])
+        self.assertEqual(hair["黑色森林系造型"], [1])
+        self.assertEqual(face["陽光男臉型"], [0])
+        self.assertEqual(face["陽光女臉型"], [1])
+        self.assertEqual(face["泉水臉型"], [0, 1])          # 男女兩段都有
+        self.assertEqual(set(hair), set(out["hair"]["names"]))
+        comet = app.parse_event_page(self.detail(18945), "comet")
+        self.assertNotIn("sex", comet["shiny"])
+
     def test_comet_splits_shiny_and_bright(self):
         out = app.parse_event_page(self.detail(18945), "comet")
         self.assertEqual(set(out), {"shiny", "bright"})

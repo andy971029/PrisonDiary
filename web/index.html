@@ -1316,7 +1316,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.64.0</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.64.1</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1839,6 +1839,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.64.1", "date": "2026-12-20", "notes": ["紙娃娃的皇家美髮、皇家整形照官網表格的男、女分開對：同名的髮型、臉型只列官網那邊寫的男款或女款，不會再把另一個性別的同名款式一起列出來。"]},
   {"v": "0.64.0", "date": "2026-12-20", "notes": ["紙娃娃的搜尋列下面多了一排當期活動的勾選框：閃亮彗星、璀璨彗星、皇家美髮、皇家整形、神秘商人，勾了就只列這期活動抽得到、紙娃娃裡有的髮型、臉型和時裝，可以多選或按全選。", "名單是直接讀官網的機率說明，換檔期會自己跟著更新；滑鼠移到勾選框上可以看活動期間。"]},
   {"v": "0.63.0", "date": "2026-12-20", "notes": ["殘暴炎魔開放了，相關的 41 張地圖加進地圖圖鑑：廢棄礦坑Ⅳ 再往裡走的火山通道、試煉的洞穴、通往殘暴炎魔之門、祭壇入口，阿杜比斯的任務三關，還有殘暴炎魔的祭壇。怪物、NPC、傳送點和小地圖都有，世界地圖上這幾個點也點得進去了。", "怪物圖鑑裡殘暴炎魔和手臂的出現地圖改成列出祭壇；小獵犬、地獄獵犬、煉獄獵犬、火精靈也跟著標成已開放。那幾位阿杜比斯的夥伴 NPC 現在看得到站在哪張圖。", "在這些地圖練功時，地圖名稱認得出來，也算得進排行榜。", "這批地圖的資料來自 maplestory.io（遊戲更新後客戶端的資料讀不到了），地名用台版的寫法，可能跟遊戲裡顯示的差幾個字；怪物的重生時間這批沒有。"]},
   {"v": "0.62.0", "date": "2026-12-19", "notes": ["紙娃娃補上約 580 件只有特效圖的時裝（翅膀、光環、獸耳、跟在身邊的小東西…），之前選了畫不出來，現在穿得上去了。", "這些時裝的資料沒寫每段特效是哪個動作、畫在哪裡，是照遊戲裡同類時裝的規則推的：站、走、趴、爬梯子大多正確，少數攻擊動作或位置可能跟遊戲裡不太一樣。"]},
@@ -6378,12 +6379,18 @@ function dollEvMatch(groups) {
   for (const [key] of DOLL_EVENTS) {
     const set = hits[key] = new Set();
     doll.evFound[key] = 0;
+    const sexes = groups[key]?.sex || {};
     for (const name of groups[key]?.names || []) {
       // 官網的髮型名前面帶顏色（黑色守護髮型），時裝有的多寫 (男)(女)；照原名、去掉性別、去掉顏色的順序找
       const n = dollEvNorm(name), tries = [n, n.replace(/\((男|女)\)$/, ""), n.replace(/^(黑|紅|橘|黃|綠|藍|紫|棕|褐|金|白|灰|粉紅)色/, "")];
       for (const t of tries) {
-        const found = (byName.get(t) || []).filter(([kind]) => key === "hair" || key === "face" ? kind === key : kind !== "hair" && kind !== "face");
+        let found = (byName.get(t) || []).filter(([kind]) => key === "hair" || key === "face" ? kind === key : kind !== "hair" && kind !== "face");
         if (!found.length) continue;
+        const want = sexes[name];
+        if (Array.isArray(want) && (key === "hair" || key === "face")) {
+          const same = found.filter(([kind, x]) => want.includes(dollEvSex(kind, x)));
+          if (same.length) found = same;     // 對不到那個性別的就全留，總比一款都沒有好
+        }
         for (const [, x] of found) set.add(x);
         doll.evFound[key]++;
         break;
@@ -6392,6 +6399,12 @@ function dollEvMatch(groups) {
   }
   return hits;
 }
+// 皇家美容院的表格分 (男)/(女)：髮型、臉型只留那個性別的款式。最早那批（髮型 30、31、40、41，臉型 20、21）
+// 列表上是不限性別，這裡照遊戲的老規矩偶數段算男、奇數段算女
+const dollEvSex = (kind, s) => {
+  const id = Object.values(s.c)[0], sex = dollSexOf(id, kind);
+  return sex === 0 || sex === 1 ? sex : Math.floor(id / 1000) % 2;
+};
 const dollEvOk = (x) => !doll.evOn.size || [...doll.evOn].some((key) => doll.evHits?.[key]?.has(x));
 function dollRenderEvents() {
   const box = $("doll-events"), ready = !!doll.evHits, on = doll.evOn;
@@ -6405,7 +6418,8 @@ function dollRenderEvents() {
   box.innerHTML = cell("all", "全選", "", ready ? "當期活動全部勾選或取消" : doll.evNote, all, null)
     + DOLL_EVENTS.map(([key, label, icon]) => {
       const g = doll.events?.groups?.[key], n = ready ? doll.evHits[key].size : null;
-      const title = !ready ? doll.evNote : !g ? `官網目前沒有${label}的機率頁` : `${label}（${g.period || "當期"}）：官網列的 ${g.names.length} 項裡有 ${doll.evFound[key]} 項找得到，同名的都列出來共 ${n} 項`;
+      const title = !ready ? doll.evNote : !g ? `官網目前沒有${label}的機率頁` : `${label}（${g.period || "當期"}）：官網列的 ${g.names.length} 項裡有 ${doll.evFound[key]} 項找得到，列出 ${n} 項`
+        + (key === "hair" || key === "face" ? "（同名的只留官網 (男)/(女) 那段的性別）" : "（同名的都列出來）");
       return cell(key, label, icon, title, on.has(key), n);
     }).join("");
   const allBox = box.querySelector('[data-doll-ev="all"]');

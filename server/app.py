@@ -68,8 +68,9 @@ uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登
     POST   /api/reports/reply  {"key", "code", "body", "attachments": [JPEG]}，在自己的回報底下補充（最多 1000 字、3 張圖），回 {"message"}
     POST   /api/reports/file   {"key", "code", "name"}，回那張圖（JPEG）：整張畫面、自己附的圖、對話裡的圖
     GET    /api/notices        {"notices": [{id, title, body, at}]}，目前顯示中的公告，新的在前（最多 NOTICE_PUBLIC 則）
-    GET    /api/events         {"at": 抓的時間, "groups": {hair|face|shiny|bright|merchant: {names, period, url}}}，
-                               官網當期機率頁裡的道具名稱（皇家美髮、皇家整形、閃亮彗星、璀璨彗星、神秘商人），留 3 小時；抓不到回 503
+    GET    /api/events         {"at": 抓的時間, "groups": {hair|face|shiny|bright|merchant: {names, period, url, sex?}}}，
+                               官網當期機率頁裡的道具名稱（皇家美髮、皇家整形、閃亮彗星、璀璨彗星、神秘商人），留 3 小時；抓不到回 503。
+                               髮型、臉型多一個 sex {名稱: [0 男／1 女]}，是官網表格裡那個名字列在 (男) 還是 (女) 那段
     GET    /api/health         {"ok": true, "records": 筆數, "counted": 算進排行榜的筆數}
     GET    /                   轉去網站的排行榜頁籤
     GET    /admin              後臺頁面；以下 /admin/api/ 開頭的除了登入都要先登入（cookie）
@@ -1606,22 +1607,25 @@ def _event_id(url: str) -> int | None:
 
 
 class _EventTable(HTMLParser):
-    """把機率表攤成 [(段落, 名稱)]。名稱是有機率欄的表格裡、不是機率／等級／標題的格子；
-    段落看前面出現過的字：皇家美髮、皇家整形、閃亮彗星、璀璨彗星。"""
+    """把機率表攤成 [(段落, 性別, 名稱)]。名稱是有機率欄的表格裡、不是機率／等級／標題的格子；
+    段落看前面出現過的字：皇家美髮、皇家整形、閃亮彗星、璀璨彗星。皇家美容院的段落標題帶 (男)/(女)，
+    記成性別 0／1，其他是 None。"""
 
     MARKS = (("皇家美髮", "hair"), ("皇家整形", "face"), ("閃亮彗星", "shiny"), ("璀璨彗星", "bright"))
 
     def __init__(self, section: str) -> None:
         super().__init__(convert_charrefs=True)
         self.section = section
+        self.sex: int | None = None
         self.cell: str | None = None
-        self.tables: list[list[tuple[str, str]]] = []
+        self.tables: list[list[tuple[str, int | None, str]]] = []
         self.depth = 0
 
     def _mark(self, text: str) -> bool:
         for word, section in self.MARKS:
             if word in text:
                 self.section = section
+                self.sex = 0 if "男" in text else 1 if "女" in text else None
                 return True
         return False
 
@@ -1639,7 +1643,7 @@ class _EventTable(HTMLParser):
             text = re.sub(r"\s+", " ", self.cell.replace("\xa0", " ")).strip()
             self.cell = None
             if text and not self._mark(text):
-                self.tables[-1].append((self.section, text))
+                self.tables[-1].append((self.section, self.sex, text))
         elif tag == "table" and self.depth:
             self.depth -= 1
 
@@ -1649,21 +1653,22 @@ class _EventTable(HTMLParser):
         else:
             self._mark(data)
 
-    def names(self) -> list[tuple[str, str]]:
+    def names(self) -> list[tuple[str, int | None, str]]:
         out = []
         for cells in self.tables:
-            if not any(re.fullmatch(r"[\d.]+\s*%", text) for _, text in cells):
+            if not any(re.fullmatch(r"[\d.]+\s*%", text) for _, _, text in cells):
                 continue      # 沒有機率欄的表（例如彗星碎片的兌換表）
-            for section, text in cells:
+            for section, sex, text in cells:
                 if (re.fullmatch(r"[\d.]+\s*%?", text) or re.fullmatch(r"[SABCD]", text)
                         or text in EVENT_SKIP or text.startswith("*")):
                     continue
-                out.append((section, text))
+                out.append((section, sex, text))
         return out
 
 
 def parse_event_page(data: dict, kind: str) -> dict[str, dict]:
-    """一頁 GetDetail 的 data → {段落: {"names": [...], "period": "..."}}。"""
+    """一頁 GetDetail 的 data → {段落: {"names": [...], "period": "...", "sex"?: {名稱: [0 男／1 女]}}}。
+    sex 只有皇家美髮、皇家整形有：同一個名字男女兩邊都有就是 [0, 1]。"""
     start = {"royal": "hair", "comet": "shiny", "merchant": "merchant"}[kind]
     parser = _EventTable(start)
     period = ""
@@ -1677,7 +1682,7 @@ def parse_event_page(data: dict, kind: str) -> dict[str, dict]:
         parser.feed(content)
     parser.close()
     out: dict[str, dict] = {}
-    for section, name in parser.names():
+    for section, sex, name in parser.names():
         if kind == "royal" and section not in ("hair", "face"):
             continue
         if kind == "comet" and section not in ("shiny", "bright"):
@@ -1685,6 +1690,11 @@ def parse_event_page(data: dict, kind: str) -> dict[str, dict]:
         group = out.setdefault(section, {"names": [], "period": period})
         if name not in group["names"]:
             group["names"].append(name)
+        if sex is not None:
+            sexes = group.setdefault("sex", {}).setdefault(name, [])
+            if sex not in sexes:
+                sexes.append(sex)
+                sexes.sort()
     return out
 
 
