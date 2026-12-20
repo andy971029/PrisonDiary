@@ -1315,7 +1315,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.64.2</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.65.0</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1838,6 +1838,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.65.0", "date": "2026-12-20", "notes": ["紙娃娃清單不再列一堆同名的重複時裝、髮型和臉型：官方重出時換了編號的、從台版資料補進來但遊戲裡本來就有的，同名同性別只留一件，總數從 11832 項減到 11178 項。男版、女版分開的照樣都列。", "之前存的造型、儲存格或排行榜造型如果穿著被收起來的那件，照樣畫得出來，不用重設。"]},
   {"v": "0.64.2", "date": "2026-12-20", "notes": ["紙娃娃的當期活動勾選框縮成一排：名稱改短（閃亮、璀璨、美髮、整形、神秘商人），拿掉後面的數量；滑鼠移上去還是看得到完整名稱、活動期間與項數。"]},
   {"v": "0.64.1", "date": "2026-12-20", "notes": ["紙娃娃的皇家美髮、皇家整形照官網表格的男、女分開對：同名的髮型、臉型只列官網那邊寫的男款或女款，不會再把另一個性別的同名款式一起列出來。"]},
   {"v": "0.64.0", "date": "2026-12-20", "notes": ["紙娃娃的搜尋列下面多了一排當期活動的勾選框：閃亮彗星、璀璨彗星、皇家美髮、皇家整形、神秘商人，勾了就只列這期活動抽得到、紙娃娃裡有的髮型、臉型和時裝，可以多選或按全選。", "名單是直接讀官網的機率說明，換檔期會自己跟著更新；滑鼠移到勾選框上可以看活動期間。"]},
@@ -5675,6 +5676,7 @@ function dollIndex() {
       }
       for (const [cat, list] of Object.entries(index.items)) for (const item of list) doll.byId.set(item.id, { ...item, cat });
       doll.blank = new Set(index.blank || []);
+      doll.dup = dollDuplicates(index);
       // 特效的定位（哪個動作對眉心、哪個對腳底、畫在前面還是後面）放在主站的小檔裡，不在紙娃娃那幾十包圖裡；載不到就照預設畫
       doll.effects = await fetch("avatar-effects.json", { cache: "no-store" }).then((res) => (res.ok ? res.json() : {})).catch(() => ({}));
       doll.index = index;
@@ -5682,6 +5684,53 @@ function dollIndex() {
     doll.loading.catch(() => { doll.loading = null; });
   }
   return doll.loading;
+}
+// 同名的重複版本：同一分類（髮型、臉型或時裝的部位）、同名、同性別（限男／限女）的只在清單留一件，
+// 有不限性別的版本就整組只留一件（男女都穿得了），依序挑有圖的、不限性別的、客戶端的（不是 maplestory.io 補的 mio- 包）、
+// 編號最小的（最早那件）；
+// 客戶端已經有同名、同性別（或不限性別）的，io 補的也藏。男版、女版分開的照留。只是不列出來，
+// 存檔、儲存格、排行榜上穿著被藏起來的那件照樣畫得出來。回傳要藏的款式／時裝物件
+function dollDuplicates(index) {
+  const hide = new Set(), groups = new Map();
+  const norm = (n) => String(n).replace(/\s+/g, "");
+  const ids = (kind, x) => kind === "hair" || kind === "face" ? Object.values(x.c) : [x.id];
+  const isIo = (kind, x) => ids(kind, x).every((id) => String(doll.where.get(id)?.pack || "").startsWith("mio-"));
+  const drawn = (kind, x) => ids(kind, x).some((id) => !doll.blank.has(id));
+  const sexOf = (kind, x) => {
+    const id = ids(kind, x)[0];
+    if (kind !== "hair" && kind !== "face") return dollSexOf(id);
+    const sex = dollSexOf(id, kind);
+    return sex === 0 || sex === 1 ? sex : Math.floor(id / 1000) % 2;   // 最早那批照老規矩：偶數段男、奇數段女
+  };
+  const add = (kind, x) => {
+    const key = kind + "\n" + norm(x.n);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push([kind, x]);
+  };
+  for (const kind of ["hair", "face"]) for (const s of index[kind]) add(kind, s);
+  for (const [cat, list] of Object.entries(index.items)) for (const it of list) add(cat, it);
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const sexKey = (e) => { const sex = sexOf(...e); return sex === 0 || sex === 1 ? sex : "u"; };
+    const client = new Set(list.filter((e) => !isIo(...e)).map(sexKey));
+    const keep = list.filter((e) => {
+      const covered = !isIo(...e) ? false : client.has("u") || client.has(sexKey(e));
+      if (covered) hide.add(e[1]);
+      return !covered;
+    });
+    const anyU = keep.some((e) => sexKey(e) === "u");
+    const bySex = new Map();
+    for (const e of keep) {
+      const k = anyU ? "u" : sexKey(e);
+      if (!bySex.has(k)) bySex.set(k, []);
+      bySex.get(k).push(e);
+    }
+    for (const same of bySex.values()) {
+      same.sort((a, b) => drawn(...b) - drawn(...a) || (sexKey(b) === "u") - (sexKey(a) === "u") || isIo(...a) - isIo(...b) || ids(...a)[0] - ids(...b)[0]);
+      for (const e of same.slice(1)) hide.add(e[1]);
+    }
+  }
+  return hide;
 }
 // 預覽畫面的「載入中」遮罩。底下那條的文字（doll-state）只留給出錯的訊息
 function dollBusy(on) {
@@ -6229,6 +6278,7 @@ function dollSex(id, kind) {
 function dollRenderGrid() {
   const q = $("doll-q").value.trim().toLowerCase(), cat = doll.cat;
   const hit = (name) => !q || name.toLowerCase().includes(q);
+  const shown = (x) => !doll.dup.has(x);
   const styleHit = (kind, s) => hit(s.n) && dollSexOk(Object.values(s.c)[0], kind) && dollEvOk(s), itemHit = (it) => hit(it.n) && dollSexOk(it.id) && dollEvOk(it);
   // 髮型、臉型縮圖照調色盤的顏色（那款沒有就用它的第一個顏色），有混色就把那色的縮圖半透明疊上去
   const tint = { hair: dollColorOf("hair", doll.hair), face: dollColorOf("face", doll.face) };
@@ -6241,15 +6291,15 @@ function dollRenderGrid() {
   let cells, total;
   if (cat === "all") {
     // 全部：髮型、臉型，再接著各類時裝（不含膚色）
-    const all = [...["hair", "face"].flatMap((kind) => doll.index[kind].map((s) => [kind, s])), ...doll.index.cats.flatMap(([c]) => doll.index.items[c].map((it) => [c, it]))];
+    const all = [...["hair", "face"].flatMap((kind) => doll.index[kind].map((s) => [kind, s])), ...doll.index.cats.flatMap(([c]) => doll.index.items[c].map((it) => [c, it]))].filter(([, x]) => shown(x));
     total = all.length;
     cells = all.filter(([kind, x]) => kind === "hair" || kind === "face" ? styleHit(kind, x) : itemHit(x)).map(([kind, x]) => kind === "hair" || kind === "face" ? styleCell(kind, x) : itemCell(x, kind));
   } else if (cat === "hair" || cat === "face") {
-    const list = doll.index[cat];
+    const list = doll.index[cat].filter(shown);
     total = list.length;
     cells = list.filter((s) => styleHit(cat, s)).map((s) => styleCell(cat, s));
   } else {
-    const list = doll.index.items[cat];
+    const list = doll.index.items[cat].filter(shown);
     total = list.length;
     cells = list.filter(itemHit).map((it) => itemCell(it));
   }
@@ -6386,6 +6436,7 @@ function dollEvMatch(groups) {
       for (const t of tries) {
         let found = (byName.get(t) || []).filter(([kind]) => key === "hair" || key === "face" ? kind === key : kind !== "hair" && kind !== "face");
         if (!found.length) continue;
+        if (found.some(([, x]) => !doll.dup.has(x))) found = found.filter(([, x]) => !doll.dup.has(x));
         const want = sexes[name];
         if (Array.isArray(want) && (key === "hair" || key === "face")) {
           const same = found.filter(([kind, x]) => want.includes(dollEvSex(kind, x)));
@@ -6564,7 +6615,7 @@ function dollRandom() {
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
   const worn = {};
   for (const [cat] of doll.index.cats) {
-    const item = pick(doll.index.items[cat].filter((it) => dollSexOk(it.id) && !doll.blank.has(it.id)));
+    const item = pick(doll.index.items[cat].filter((it) => dollSexOk(it.id) && !doll.blank.has(it.id) && !doll.dup.has(it)));
     if (item) worn[cat] = item.id;
   }
   if (worn.longcoat && Math.random() < 0.5) { delete worn.coat; delete worn.pants; } else delete worn.longcoat;
@@ -6573,7 +6624,7 @@ function dollRandom() {
   // 髮型、臉型各抽一款，髮色與瞳色沿用現在的；那一款沒有這個顏色就用它的第一個
   for (const kind of ["hair", "face"]) {
     const drawn = (x) => Object.values(x.c).filter((id) => !doll.blank.has(id));
-    const style = pick(doll.index[kind].filter((x) => dollSexOk(Object.values(x.c)[0], kind) && drawn(x).length));
+    const style = pick(doll.index[kind].filter((x) => dollSexOk(Object.values(x.c)[0], kind) && drawn(x).length && !doll.dup.has(x)));
     const same = style?.c[dollColorOf(kind, doll[kind])];
     if (style) doll[kind] = same != null && !doll.blank.has(same) ? same : drawn(style)[0];
   }
