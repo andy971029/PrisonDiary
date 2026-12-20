@@ -4,6 +4,7 @@ tests/data/events/ 是 2026/12/17 那期官網的實際回應（導覽列資料�
 
 from __future__ import annotations
 
+import datetime
 import json
 import sys
 import threading
@@ -44,9 +45,16 @@ class FakeSite:
         return path.read_bytes()
 
 
+TW = datetime.timezone(datetime.timedelta(hours=8))
+
+
+def tw(*args) -> float:
+    return datetime.datetime(*args, tzinfo=TW).timestamp()
+
+
 class Clock:
     def __init__(self) -> None:
-        self.now = 1_000_000.0
+        self.now = tw(2026, 12, 20, 10, 0)       # 台灣時間早上十點
 
     def __call__(self) -> float:
         return self.now
@@ -109,7 +117,13 @@ class ParseTest(unittest.TestCase):
 
 
 class FeedTest(unittest.TestCase):
-    def test_finds_pages_by_name_and_caches(self):
+    def test_boundary_is_four_pm_taiwan_time(self):
+        self.assertEqual(app.event_boundary(tw(2026, 12, 20, 10, 0)), tw(2026, 12, 19, 16, 0))
+        self.assertEqual(app.event_boundary(tw(2026, 12, 20, 16, 0)), tw(2026, 12, 20, 16, 0))
+        self.assertEqual(app.event_boundary(tw(2026, 12, 20, 23, 59)), tw(2026, 12, 20, 16, 0))
+        self.assertEqual(app.event_boundary(tw(2026, 12, 21, 0, 30)), tw(2026, 12, 20, 16, 0))
+
+    def test_finds_pages_by_name_and_refreshes_after_four_pm(self):
         site, clock = FakeSite(), Clock()
         feed = app.EventFeed(fetch=site, clock=clock)
         data = feed.get()
@@ -117,12 +131,16 @@ class FeedTest(unittest.TestCase):
         self.assertTrue(data["groups"]["merchant"]["url"].endswith("eventAdId=20352"))
         self.assertLessEqual(len(site.calls), 6)
         first = len(site.calls)
-        clock.now += app.EVENT_TTL - 1
+        clock.now = tw(2026, 12, 20, 15, 59)
         self.assertIs(feed.get(), data)
         self.assertEqual(len(site.calls), first)
-        clock.now += 2
+        clock.now = tw(2026, 12, 20, 16, 1)
         feed.get()
-        self.assertGreater(len(site.calls), first)
+        second = len(site.calls)
+        self.assertGreater(second, first)
+        clock.now = tw(2026, 12, 21, 9, 0)          # 隔天早上還是昨天 16:00 後抓的那份
+        feed.get()
+        self.assertEqual(len(site.calls), second)
 
     def test_falls_back_to_known_index_without_navbar(self):
         feed = app.EventFeed(fetch=FakeSite(navbar=False), clock=Clock())
@@ -133,7 +151,7 @@ class FeedTest(unittest.TestCase):
         feed = app.EventFeed(fetch=site, clock=clock)
         data = feed.get()
         site.broken = True
-        clock.now += app.EVENT_TTL + 1
+        clock.now = tw(2026, 12, 20, 16, 5)
         self.assertIs(feed.get(), data)
         calls = len(site.calls)
         clock.now += 60
@@ -145,6 +163,25 @@ class FeedTest(unittest.TestCase):
 
     def test_nothing_yet_returns_none(self):
         self.assertIsNone(app.EventFeed(fetch=FakeSite(broken=True), clock=Clock()).get())
+
+
+    def test_background_thread_keeps_going(self):
+        site, clock = FakeSite(), Clock()
+        feed = app.EventFeed(fetch=site, clock=clock)
+        ticks = []
+
+        def sleep(seconds):
+            ticks.append(seconds)
+            if len(ticks) == 1:
+                site.broken = True                  # 出錯也不能讓執行緒停
+                clock.now = tw(2026, 12, 20, 16, 1)
+            elif len(ticks) == 3:
+                raise SystemExit
+
+        with self.assertRaises(SystemExit):
+            feed.run(sleep=sleep)
+        self.assertEqual(ticks, [app.EVENT_TICK] * 3)
+        self.assertIsNotNone(feed.get())
 
 
 class HttpTest(unittest.TestCase):

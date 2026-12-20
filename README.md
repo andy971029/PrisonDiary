@@ -102,6 +102,7 @@ scripts/
 ├── export_skillbook.py    從本機客戶端匯出職業與技能，加上技能圖示的圖集（圖示要 UnityPy，文字不用）
 ├── fetch_avatar_mio.py    從 maplestory.io 抓客戶端沒有的時裝部位資料（存在 .cache/mio/）
 ├── import_avatar_mio.py   把抓下來的時裝轉好、併進紙娃娃（web/avatar-mio/、web/avatar/mio-*.bin）
+├── daily_mio.py           每天 16:00（工作排程器）從 maplestory.io 補新出的時裝，有新的就自動發版
 ├── import_maps_mio.py     從 maplestory.io 補客戶端匯不出來的地圖（殘暴炎魔那一串），併進地圖、NPC、怪物圖鑑、地圖字庫與世界地圖
 ├── publish_avatar.py      把紙娃娃資料推到 PrisonDiary-avatar（它的 Pages 提供網站上的紙娃娃）
 ├── export_server_names.py      從 mapvocab.json、mapbook.json 與 jobvocab 產生後端的合法名稱清單 server/names.json
@@ -124,6 +125,8 @@ server/
 資料是 `scripts/export_avatar.py` 從客戶端匯出的快照：`web/avatar.json` 是目錄，`web/avatar/` 裡是幾十個 `.bin` 包（每件的部位表與圖集接在一起，`avatar.json` 記每件在哪一包哪一段），網頁用 Range 只抓選到的那件；`back<N>.<hash>.webp` 是購物商場試穿視窗的背景（`avatar.json` 的 `backs`），畫布就用它的大小。網站上這些資料不跟主站一起部署（太大會讓 GitHub Pages 卡住），而是由 `scripts/publish_avatar.py` 推到另一個 repo `PrisonDiary-avatar`，從它的 Pages 讀；`update_data.bat` 發布時紙娃娃有變會自動推。部位靠客戶端的骨架點對位；圖放在特效裡的時裝（翅膀、跟在旁邊的小動物、頭上飄的裝飾）沒有骨架點，照客戶端每個動作的 `pos` 定位：是 1 就把圖的原點對在眉心，不是就水平對肚臍、垂直對腳底，前後也照那個動作的 `z`（這兩個值另外匯成 `web/avatar-effects.json`，`scripts/export_avatar_effects.py`；規則是拿 maplestory.io 畫的圖對出來的）；客戶端找不到圖層前後與圖層佔用欄位的表：圖層前後（`src/mapleexp/avatar.py` 的 `ORDER`，匯進 `avatar.json` 的 `order`）照 maplestory.io 的 GMS v83 `zmap`，客戶端多出來的圖層名稱手插在最像的那層旁邊；帽子遮頭髮的網頁 `dollHidden` 是依名稱手排的，少數搭配可能跟遊戲裡不一樣。匯出時遇到不認得的圖層會印出來提醒補進 `ORDER`。站立、走路用第 1 還是第 2 組看武器類型（雙手劍、雙手斧、雙手棍、槍、矛、弩站著是 `stand2`），匯出時從一般武器的 `info/stand`、`info/walk` 統計成 `avatar.json` 的 `stances`。一套造型的檔案讀失敗會隔一下再抓兩次，伸展台不會把少一件的結果留著。
 
 客戶端沒有的時裝、髮型、臉型，從 maplestory.io 的台版資料（TWMS 256）補：`scripts/fetch_avatar_mio.py`（不給 ID 清單就挑 io 道具清單裡紙娃娃還沒有的：有名字的髮型、臉型與有分類的現金時裝）把每件的部位資料抓到 `.cache/mio/`（gitignored；同時 2～4 條連線、遇到 429／5xx 退避，中斷了重跑會接著抓），`scripts/import_avatar_mio.py` 轉成跟客戶端匯出一樣的格式：包放在 `web/avatar/mio-*.bin`，目錄、圖示、縮圖放在 `web/avatar-mio/`（`catalog.json`、`icons.png`、`thumbs.png`），再併進 `web/avatar.json`（`--merge-only` 只併、不用原始資料）。io 的部位資料跟客戶端是同一套（錨點、骨架點、圖層名稱），拿客戶端有的幾件比過是一樣的；差別是 io 沒有頭髮陰影（`hairShade`）；`Effect/ItemEff` 的特效圖放在 `itemEffects.entries.effect`，是一串沒有名字的段，也沒有 pos（對眉心或腳底）與 z（前後）。圖只放在特效裡的時裝（翅膀、光環、耳朵…）改用這串：拿客戶端也有的 50 件逐段比過，段照動作名稱的字母順序排（多了 `ladder2`、`rope2`），常見的段數（1、3～7、9、35、37）用「哪幾段的圖一樣」對到固定的動作組合（梯子、繩子、背面是同一張背影，趴下兩段一樣），對不上的只用正面那段，每個動作都用它（`avatar_mio.effect_names`）；pos、z 照客戶端 56 件統計的規則猜（帽子類對眉心畫在前面；鞋子對腳底畫在後面；披風看原點是不是在圖的下緣附近決定對腳底還是眉心，正面畫在後面、背影畫在前面，跟在旁邊的小東西畫在前面；拿客戶端逐個動作比，對眉心或腳底 9 成、前後 93% 猜對，`avatar_mio.effect_meta`），寫進 `web/avatar-mio/catalog.json` 的 `fx`，合併時併進 `web/avatar-effects.json`（客戶端有的以客戶端為準，`export_avatar_effects.py` 重匯後也會再併）。io 連特效都沒有的 12 件仍然跳過；時裝武器 io 沒有 `exceptLinkCashWeaponData`，一律照客戶端的連結表借圖。io 是現在的台版，時裝武器還畫了後來新職業的武器類型（21～28、36、52～59…），只收這一版遊戲有的 17 種，其他類型的圖不存。io 抓不到（回 404）或資料裡一張圖都沒有的，照樣用 io 的名字列進清單，圖示與縮圖換成替代的底圖（灰底「?」是 io 沒有圖、紅底「404」是 io 抓不到），`avatar.json` 的 `blank` 記這些編號，網頁不去抓它們的檔案、選了只在畫布下面說這件沒有圖，隨機也不會抽到；圖只在特效裡、io 也沒有特效的不列。`scripts/export_avatar.py` 重新從客戶端匯出時會保留 `mio-` 開頭的包，最後自動併回去，同一件客戶端有的以客戶端為準（客戶端的包排在後面，網頁照順序讀、後面的蓋前面的）。圖示（`icons.png`）與髮型、臉型縮圖（`hair<色>.png`、`face<色>.png`）合併完會切成一段段 WebP（`icons.3.webp` 是第 3 段，一段 448 格、8 列，`avatar.json` 的 `sheet` 記一段幾格），網頁清單的格子先不放圖，捲到看得見（IntersectionObserver）才補上那段，上萬格的清單只載捲到的那幾段；整張 PNG 留在 repo 給下次合併用，`publish_avatar.py` 不發布。合併可以重複跑：`web/avatar-mio/merged.json` 記著合併前的圖示格數、款式數與合併後 `avatar.json` 的雜湊，對得上就先退回合併前再併。這批不管經典版以後會不會出，台版有的都收。
+
+每天自動補：`scripts/daily_mio.py` 由 Windows 工作排程器每天 16:00 跑（工作名稱「PrisonDiary 每日補紙娃娃」，用 `.venv313` 的 `pythonw.exe`；電腦那時沒開的話開機後補跑；`--install` 登記、`--uninstall` 拿掉、`--dry-run` 只看版本）。它先確認可以安全地自動提交（在 main、跟 GitHub 同步、紙娃娃資料與版號、更新公告沒有還沒提交的修改，不符合就跳過），再問 io 台版最新、已經有圖的版本（`/api/wz`）；比紙娃娃用的新就把舊版本抓過的檔案硬連結到新版本的資料夾，只抓新出的。平常沒有新版本時只打 io 一次。抓到新的就轉檔、合併、跑全部測試，沒過就把紙娃娃資料還原；過了就升版號、加一則更新公告、推紙娃娃的 repo，提交並推送主站。推送用 `gh` 的登入（排程裡沒人能按 Git Credential Manager 的視窗）。過程記在 `.cache/daily_mio.log`。
 
 ## 更新圖鑑資料
 
@@ -201,7 +204,7 @@ SQLite   ~/prisondiary-api/data/records.db
 | `POST /api/reports/reply` | `{"key", "code", "body", "attachments"}`；`body` 最多 1000 字、圖最多 3 張 JPEG，至少要有一樣 | `{"message"}`；一個瀏覽器一天超過 30 則回 `429` |
 | `POST /api/reports/file` | `{"key", "code", "name"}` | 那張圖（JPEG）：只給 `frame.jpg`、`attach-N.jpg` 與對話裡的圖；狀態、log 與裁切圖不給 |
 | `GET /api/notices` | | `{"notices": [{"id", "title", "body", "at"}]}`：後臺發的、沒隱藏的公告，新的在前，最多 20 則 |
-| `GET /api/events` | | `{"at": 抓的時間, "groups": {"hair"\|"face"\|"shiny"\|"bright"\|"merchant": {"names": [道具名稱], "period": "活動期間", "url": 官網頁, "sex": {名稱: [0 男／1 女]}}}}`（`sex` 只有髮型、臉型有，是官網表格裡那個名字列在 (男) 還是 (女) 那段）：官網當期機率頁裡的道具（見「時裝紙娃娃」），在後端記憶體留 3 小時（一次更新最多打官網 6 次）；抓失敗時有舊的給舊的、10 分鐘內不再去官網，從來沒抓到過回 503 |
+| `GET /api/events` | | `{"at": 抓的時間, "groups": {"hair"\|"face"\|"shiny"\|"bright"\|"merchant": {"names": [道具名稱], "period": "活動期間", "url": 官網頁, "sex": {名稱: [0 男／1 女]}}}}`（`sex` 只有髮型、臉型有，是官網表格裡那個名字列在 (男) 還是 (女) 那段）：官網當期機率頁裡的道具（見「時裝紙娃娃」），放在後端記憶體，每天台灣時間 16:00 後換新：後端有一條背景執行緒每 10 分鐘看一次，過了 16:00 還是舊的就去官網抓（一次最多打官網 6 次），服務剛啟動時也抓；抓失敗時有舊的給舊的、10 分鐘內不再去官網，從來沒抓到過回 503 |
 | `GET /api/health` | | `{"ok": true, "records": 筆數, "counted": 算排行榜的筆數}` |
 | `GET /` | | `302` 轉去網站的排行榜頁籤 |
 | `POST /api/records/delete`、`DELETE /api/records/<uid>` | v0.33 以前的網頁刪紀錄時會叫 | `204`，但什麼都不刪；留著是因為舊網頁收到錯誤會一直重試、後面的紀錄也傳不上來 |

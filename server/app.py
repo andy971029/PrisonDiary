@@ -69,7 +69,7 @@ uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登
     POST   /api/reports/file   {"key", "code", "name"}，回那張圖（JPEG）：整張畫面、自己附的圖、對話裡的圖
     GET    /api/notices        {"notices": [{id, title, body, at}]}，目前顯示中的公告，新的在前（最多 NOTICE_PUBLIC 則）
     GET    /api/events         {"at": 抓的時間, "groups": {hair|face|shiny|bright|merchant: {names, period, url, sex?}}}，
-                               官網當期機率頁裡的道具名稱（皇家美髮、皇家整形、閃亮彗星、璀璨彗星、神秘商人），留 3 小時；抓不到回 503。
+                               官網當期機率頁裡的道具名稱（皇家美髮、皇家整形、閃亮彗星、璀璨彗星、神秘商人），每天台灣時間 16:00 後換新；抓不到回 503。
                                髮型、臉型多一個 sex {名稱: [0 男／1 女]}，是官網表格裡那個名字列在 (男) 還是 (女) 那段
     GET    /api/health         {"ok": true, "records": 筆數, "counted": 算進排行榜的筆數}
     GET    /                   轉去網站的排行榜頁籤
@@ -1583,8 +1583,10 @@ EVENT_NAVBAR = "https://tw.hicdn.beanfun.com/beanfun/GamaWWW/maplestoryclassic/w
 EVENT_INDEX_ID = 17816
 EVENT_INDEX_LABEL = "機率商品說明"
 EVENT_PAGES = (("royal", "美容院"), ("comet", "彗星"), ("merchant", "神秘商人"))
-EVENT_TTL = 3 * 3600              # 抓到的留 3 小時
+EVENT_HOUR = 16                   # 每天台灣時間 16:00 後換新（維護多半在這之前結束）
+EVENT_TZ = 8 * 3600               # 台灣時間 UTC+8，沒有夏令時間
 EVENT_RETRY = 10 * 60             # 抓失敗的話 10 分鐘內不再去官網（有舊的就先給舊的）
+EVENT_TICK = 10 * 60              # 背景執行緒多久看一次要不要換新
 EVENT_TIMEOUT = 8
 EVENT_SKIP = {"名稱", "機率", "道具名稱", "等級", "裝備等級", "彗星碎片數量"}
 
@@ -1698,9 +1700,18 @@ def parse_event_page(data: dict, kind: str) -> dict[str, dict]:
     return out
 
 
+def event_boundary(now: float) -> float:
+    """now 之前（含）最近一次的台灣時間 EVENT_HOUR 點整。"""
+    day = (now + EVENT_TZ) // 86400 * 86400 - EVENT_TZ
+    at = day + EVENT_HOUR * 3600
+    return at if at <= now else at - 86400
+
+
 class EventFeed:
-    """當期活動（皇家美髮、皇家整形、閃亮彗星、璀璨彗星、神秘商人）的道具名單，抓一次留 EVENT_TTL。
-    一次更新最多打官網 6 次（導覽列、機率商品說明、可能多一頁找連結、三個機率頁），同時只有一個人在抓。"""
+    """當期活動（皇家美髮、皇家整形、閃亮彗星、璀璨彗星、神秘商人）的道具名單。一天換一次：
+    上次抓的時間早於最近一次的台灣時間 16:00 就重抓（服務剛啟動時也抓）。:meth:`run` 是背景執行緒，
+    16:00 一過就自己抓，不用等有人開網頁。一次更新最多打官網 6 次（導覽列、機率商品說明、
+    可能多一頁找連結、三個機率頁），同時只有一個人在抓。"""
 
     def __init__(self, fetch=_event_get, clock=time.time) -> None:
         self.fetch = fetch
@@ -1763,7 +1774,7 @@ class EventFeed:
     def get(self) -> dict | None:
         with self._lock:
             now = self.clock()
-            fresh = self._data is not None and now - self._at < EVENT_TTL
+            fresh = self._data is not None and self._at >= event_boundary(now)
             if not fresh and now - self._failed >= EVENT_RETRY:
                 try:
                     self._data = self._collect()
@@ -1772,6 +1783,15 @@ class EventFeed:
                     self._failed = now
                     print(f"當期活動抓不到：{err}", file=sys.stderr, flush=True)
             return self._data
+
+    def run(self, sleep=time.sleep) -> None:
+        """背景執行緒：每 EVENT_TICK 看一次，過了 16:00 還是舊的就抓（失敗照 EVENT_RETRY 隔一下再試）。"""
+        while True:
+            try:
+                self.get()
+            except Exception as err:  # noqa: BLE001 - 執行緒不能死
+                print(f"當期活動背景更新出錯：{err}", file=sys.stderr, flush=True)
+            sleep(EVENT_TICK)
 
 
 class RateLimiter:
@@ -2924,7 +2944,9 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             store.close()
         return 0
-    server = make_server(args.host, args.port, store)
+    events = EventFeed()
+    server = make_server(args.host, args.port, store, events=events)
+    threading.Thread(target=events.run, name="events", daemon=True).start()
     print(f"Discord 轉發：{'有設' if discord_webhook() else '沒設'}", flush=True)
     print(f"後臺帳號：{'有設' if store.has_admin() else '沒設（用 --set-admin 設定）'}", flush=True)
     print(f"listening on http://{args.host}:{args.port}  db={args.db}  records={store.count()} counted={store.count(counted=True)}", flush=True)
