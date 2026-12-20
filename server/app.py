@@ -68,6 +68,8 @@ uid 與上傳者的 IP 不對外，公開的回應裡都不會出現；只有登
     POST   /api/reports/reply  {"key", "code", "body", "attachments": [JPEG]}，在自己的回報底下補充（最多 1000 字、3 張圖），回 {"message"}
     POST   /api/reports/file   {"key", "code", "name"}，回那張圖（JPEG）：整張畫面、自己附的圖、對話裡的圖
     GET    /api/notices        {"notices": [{id, title, body, at}]}，目前顯示中的公告，新的在前（最多 NOTICE_PUBLIC 則）
+    GET    /api/events         {"at": 抓的時間, "groups": {hair|face|shiny|bright|merchant: {names, period, url}}}，
+                               官網當期機率頁裡的道具名稱（皇家美髮、皇家整形、閃亮彗星、璀璨彗星、神秘商人），留 3 小時；抓不到回 503
     GET    /api/health         {"ok": true, "records": 筆數, "counted": 算進排行榜的筆數}
     GET    /                   轉去網站的排行榜頁籤
     GET    /admin              後臺頁面；以下 /admin/api/ 開頭的除了登入都要先登入（cookie）
@@ -109,6 +111,7 @@ import sys
 import threading
 import time
 import urllib.request
+from html.parser import HTMLParser
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1570,6 +1573,197 @@ def _post_discord(url: str, code: str, payload: dict, files: list[tuple[str, byt
                 time.sleep(5)
 
 
+# ------------------------------------------------------------ 當期活動（官網的機率說明）
+# 官網活動頁是 Vue 從 /api/EventAd/GetDetail?EventADID= 拿 JSON 畫的，那支沒有 CORS，網頁抓不到，所以由這裡代抓。
+# 每期換檔 ID 都會變，不寫死：從官網導覽列的資料檔找「機率商品說明」那頁（找不到就用 EVENT_INDEX_ID），
+# 它的連結指到當期的機率頁，每個機率頁的連結又列出當期全部的分類（皇家美容院、閃亮彗星、神秘商人…），照名字找。
+EVENT_SITE = "https://maplestoryclassic-event.beanfun.com"
+EVENT_NAVBAR = "https://tw.hicdn.beanfun.com/beanfun/GamaWWW/maplestoryclassic/web/js/navbarData.js"
+EVENT_INDEX_ID = 17816
+EVENT_INDEX_LABEL = "機率商品說明"
+EVENT_PAGES = (("royal", "美容院"), ("comet", "彗星"), ("merchant", "神秘商人"))
+EVENT_TTL = 3 * 3600              # 抓到的留 3 小時
+EVENT_RETRY = 10 * 60             # 抓失敗的話 10 分鐘內不再去官網（有舊的就先給舊的）
+EVENT_TIMEOUT = 8
+EVENT_SKIP = {"名稱", "機率", "道具名稱", "等級", "裝備等級", "彗星碎片數量"}
+
+
+def _event_get(url: str) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (PrisonDiary-backend)"})
+    with urllib.request.urlopen(request, timeout=EVENT_TIMEOUT) as res:
+        return res.read(2 * 1024 * 1024)
+
+
+def _event_id(url: str) -> int | None:
+    """只認官網活動站的 eventAdId 連結；其他網址一律不跟。"""
+    parts = urlsplit(url or "")
+    if parts.scheme != "https" or parts.netloc.lower() != urlsplit(EVENT_SITE).netloc:
+        return None
+    for key, values in parse_qs(parts.query).items():
+        if key.lower() == "eventadid" and values and values[0].isdigit():
+            return int(values[0])
+    return None
+
+
+class _EventTable(HTMLParser):
+    """把機率表攤成 [(段落, 名稱)]。名稱是有機率欄的表格裡、不是機率／等級／標題的格子；
+    段落看前面出現過的字：皇家美髮、皇家整形、閃亮彗星、璀璨彗星。"""
+
+    MARKS = (("皇家美髮", "hair"), ("皇家整形", "face"), ("閃亮彗星", "shiny"), ("璀璨彗星", "bright"))
+
+    def __init__(self, section: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self.section = section
+        self.cell: str | None = None
+        self.tables: list[list[tuple[str, str]]] = []
+        self.depth = 0
+
+    def _mark(self, text: str) -> bool:
+        for word, section in self.MARKS:
+            if word in text:
+                self.section = section
+                return True
+        return False
+
+    def handle_starttag(self, tag, attrs) -> None:
+        if tag == "table":
+            self.depth += 1
+            self.tables.append([])
+        elif tag in ("td", "th") and self.depth:
+            self.cell = ""
+        elif tag == "br" and self.cell is not None:
+            self.cell += " "
+
+    def handle_endtag(self, tag) -> None:
+        if tag in ("td", "th") and self.cell is not None:
+            text = re.sub(r"\s+", " ", self.cell.replace("\xa0", " ")).strip()
+            self.cell = None
+            if text and not self._mark(text):
+                self.tables[-1].append((self.section, text))
+        elif tag == "table" and self.depth:
+            self.depth -= 1
+
+    def handle_data(self, data) -> None:
+        if self.cell is not None:
+            self.cell += data
+        else:
+            self._mark(data)
+
+    def names(self) -> list[tuple[str, str]]:
+        out = []
+        for cells in self.tables:
+            if not any(re.fullmatch(r"[\d.]+\s*%", text) for _, text in cells):
+                continue      # 沒有機率欄的表（例如彗星碎片的兌換表）
+            for section, text in cells:
+                if (re.fullmatch(r"[\d.]+\s*%?", text) or re.fullmatch(r"[SABCD]", text)
+                        or text in EVENT_SKIP or text.startswith("*")):
+                    continue
+                out.append((section, text))
+        return out
+
+
+def parse_event_page(data: dict, kind: str) -> dict[str, dict]:
+    """一頁 GetDetail 的 data → {段落: {"names": [...], "period": "..."}}。"""
+    start = {"royal": "hair", "comet": "shiny", "merchant": "merchant"}[kind]
+    parser = _EventTable(start)
+    period = ""
+    for topic in data.get("topics") or []:
+        content = str(topic.get("topicContent") or "")
+        if not period:
+            text = re.sub(r"<[^>]+>", " ", content).replace("&nbsp;", " ")
+            found = re.search(r"\d{4}/\d{1,2}/\d{1,2}[^~～]*[~～][^<\n]*?(?:\d{1,2}:\d{2}|維護[前後])", text)
+            if found:
+                period = re.sub(r"\s+", "", found.group(0))
+        parser.feed(content)
+    parser.close()
+    out: dict[str, dict] = {}
+    for section, name in parser.names():
+        if kind == "royal" and section not in ("hair", "face"):
+            continue
+        if kind == "comet" and section not in ("shiny", "bright"):
+            continue
+        group = out.setdefault(section, {"names": [], "period": period})
+        if name not in group["names"]:
+            group["names"].append(name)
+    return out
+
+
+class EventFeed:
+    """當期活動（皇家美髮、皇家整形、閃亮彗星、璀璨彗星、神秘商人）的道具名單，抓一次留 EVENT_TTL。
+    一次更新最多打官網 6 次（導覽列、機率商品說明、可能多一頁找連結、三個機率頁），同時只有一個人在抓。"""
+
+    def __init__(self, fetch=_event_get, clock=time.time) -> None:
+        self.fetch = fetch
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._data: dict | None = None
+        self._at = 0.0
+        self._failed = 0.0
+
+    def _detail(self, ad_id: int) -> dict:
+        raw = json.loads(self.fetch(f"{EVENT_SITE}/api/EventAd/GetDetail?EventADID={ad_id}").decode("utf-8"))
+        if not isinstance(raw, dict) or not isinstance(raw.get("data"), dict):
+            raise ValueError(f"EventAd {ad_id} 沒有資料")
+        return raw["data"]
+
+    def _index_id(self) -> int:
+        try:
+            text = self.fetch(EVENT_NAVBAR).decode("utf-8", "replace")
+            found = re.search(r'label:\s*"' + EVENT_INDEX_LABEL + r'"\s*,\s*href:\s*"([^"]+)"', text)
+            ad_id = _event_id(found.group(1)) if found else None
+            if ad_id:
+                return ad_id
+        except Exception:  # noqa: BLE001 - 導覽列讀不到就用記下來的那頁
+            pass
+        return EVENT_INDEX_ID
+
+    @staticmethod
+    def _links(data: dict) -> list[tuple[str, int]]:
+        out = []
+        for link in data.get("links") or []:
+            ad_id = _event_id(str(link.get("linkUrl") or "")) if isinstance(link, dict) else None
+            if ad_id:
+                out.append((str(link.get("linkName") or ""), ad_id))
+        return out
+
+    def _collect(self) -> dict:
+        links = self._links(self._detail(self._index_id()))
+        pages: dict[str, int] = {}
+
+        def match(found: list[tuple[str, int]]) -> None:
+            for kind, word in EVENT_PAGES:
+                for name, ad_id in found:
+                    if kind not in pages and word in name:
+                        pages[kind] = ad_id
+
+        match(links)
+        if len(pages) < len(EVENT_PAGES) and links:
+            match(self._links(self._detail(links[0][1])))   # 機率頁的連結列著當期全部分類
+        groups: dict[str, dict] = {}
+        for kind, _ in EVENT_PAGES:
+            if kind not in pages:
+                continue
+            for section, group in parse_event_page(self._detail(pages[kind]), kind).items():
+                group["url"] = f"{EVENT_SITE}/EventAd/EventAd?eventAdId={pages[kind]}"
+                groups[section] = group
+        if not groups:
+            raise ValueError("官網的機率頁裡找不到道具")
+        return {"at": int(self.clock()), "groups": groups}
+
+    def get(self) -> dict | None:
+        with self._lock:
+            now = self.clock()
+            fresh = self._data is not None and now - self._at < EVENT_TTL
+            if not fresh and now - self._failed >= EVENT_RETRY:
+                try:
+                    self._data = self._collect()
+                    self._at = now
+                except Exception as err:  # noqa: BLE001 - 官網改版、斷線都一樣：記一行，有舊的先給舊的
+                    self._failed = now
+                    print(f"當期活動抓不到：{err}", file=sys.stderr, flush=True)
+            return self._data
+
+
 class RateLimiter:
     """每個 IP 每分鐘最多幾個請求（固定視窗）。只放在記憶體，重開就歸零。"""
 
@@ -2154,6 +2348,7 @@ class Handler(BaseHTTPRequestHandler):
     store: Store
     limiter: RateLimiter
     admin: AdminSessions
+    events: EventFeed
     discord = staticmethod(discord_webhook)     # 測試換成假的
 
     # ------------------------------------------------------------ 回應
@@ -2241,6 +2436,12 @@ class Handler(BaseHTTPRequestHandler):
             self._admin_get(url)
         elif url.path == "/api/notices":
             self._json(200, {"notices": self.store.notices()})
+        elif url.path == "/api/events":
+            data = self.events.get()
+            if data is None:
+                self._error(503, "讀不到官網的活動資料")
+            else:
+                self._json(200, data)
         elif url.path == "/api/health":
             self._json(200, {"ok": True, "records": self.store.count(), "counted": self.store.count(counted=True)})
         elif url.path == "/api/leaderboard":
@@ -2675,9 +2876,9 @@ class Server(ThreadingHTTPServer):
 
 
 def make_server(host: str, port: int, store: Store, limiter: RateLimiter | None = None,
-                admin: AdminSessions | None = None) -> Server:
+                admin: AdminSessions | None = None, events: EventFeed | None = None) -> Server:
     handler = type("BoundHandler", (Handler,), {"store": store, "limiter": limiter or RateLimiter(),
-                                                "admin": admin or AdminSessions()})
+                                                "admin": admin or AdminSessions(), "events": events or EventFeed()})
     return Server((host, port), handler)
 
 
