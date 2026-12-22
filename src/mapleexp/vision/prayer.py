@@ -387,6 +387,8 @@ SCALED_ICON_REACH = 2.0
 SCALED_DIGIT_REACH = 0.5        # 再加上 倍率 / 2
 # 上一格的取樣起點拿來讀，這麼像就直接用（數字的位置沒變，起點也不會變），不用全部重試。
 SCALED_HINT_SCORE = 0.9
+# 挑起點時分數差不到這麼多算平手（不同平台的浮點誤差在 1e-7 上下）。
+SCALED_TIE = 1e-5
 # 第二個字從這一欄（相對於圖示左上角的原生欄）開始。
 SECOND_DIGIT_COL = DIGIT_LEFT + DIGIT_ADVANCE
 
@@ -434,18 +436,25 @@ def _read_scaled(frame: np.ndarray, icon: tuple[float, float], scale: float,
     reach = SCALED_DIGIT_REACH + scale / 2
 
     def search(score_of) -> tuple[float, float]:
-        """先每半個像素試一次，再在最好的那個附近每四分之一個像素補試。"""
+        """先每半個像素試一次，再在最好的那個附近每四分之一個像素補試。
+
+        很多起點取到的是同一組像素、分數一模一樣；這時不能讓浮點誤差決定挑哪個（Linux 跟 Windows
+        的 numpy 加總順序不同，差一點點就挑到別的、微調後飄到把「4」取成「1」的起點）。
+        差不到 SCALED_TIE 的都算平手，挑平手那一群正中間的；微調也要高出 SCALED_TIE 才換。
+        """
         coarse = uiscale.steps(reach, 2 * uiscale.PHASE_STEP)
-        best, best_score = None, -np.inf
-        for phase in [(dy, dx) for dy in coarse for dx in coarse]:
-            score = score_of(phase)
-            if score > best_score:
-                best, best_score = phase, score
+        scored = [(score_of(phase), phase) for phase in [(dy, dx) for dy in coarse for dx in coarse]]
+        top = max(score for score, _ in scored)
+        ties = [phase for score, phase in scored if score >= top - SCALED_TIE]
+        cy = sum(p[0] for p in ties) / len(ties)
+        cx = sum(p[1] for p in ties) / len(ties)
+        best = min(ties, key=lambda p: (p[0] - cy) ** 2 + (p[1] - cx) ** 2)
+        best_score = score_of(best)
         step = uiscale.PHASE_STEP
         for dy in (-step, 0.0, step):
             for dx in (-step, 0.0, step):
                 phase = (best[0] + dy, best[1] + dx)
-                if (dy or dx) and (score := score_of(phase)) > best_score:
+                if (dy or dx) and (score := score_of(phase)) > best_score + SCALED_TIE:
                     best, best_score = phase, score
         return best
 
