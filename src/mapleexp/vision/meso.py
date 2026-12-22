@@ -181,12 +181,14 @@ def find_white_boxes(frame: np.ndarray) -> list[tuple[int, int, int, int]]:
     return boxes
 
 
-def find_meso_box(frame: np.ndarray) -> tuple[int, int, int, int] | None:
+def find_meso_box(frame: np.ndarray, cut=None) -> tuple[int, int, int, int] | None:
     """楓幣框的位置；背包沒開（找不到上下成對的白框）回傳 None。
 
     上面那個框裡還要切得出「每三位一個逗號」的數字才算，不然畫面上剛好有兩個對齊的
-    白塊就會把位置佔住，真的楓幣框永遠不會被找。
+    白塊就會把位置佔住，真的楓幣框永遠不會被找。``cut``：框 → ``MesoZone``，預設在 ``frame`` 上切
+    （介面放大時改到原尺寸的畫面上切，縮小的畫面上逗號常跟數字黏在一起）。
     """
+    cut = cut if cut is not None else (lambda rect: cut_zone(frame, rect))
     boxes = find_white_boxes(frame)
     pairs = []
     for upper in boxes:
@@ -200,7 +202,7 @@ def find_meso_box(frame: np.ndarray) -> tuple[int, int, int, int] | None:
                 continue
             pairs.append((gap, upper))
     for _gap, upper in sorted(pairs):
-        zone = cut_zone(frame, upper)
+        zone = cut(upper)
         if zone is not None and zone.well_formed:
             return upper
     return None
@@ -306,3 +308,4 @@ class MesoReader:
         if len(text) != len(digits) or not zone.well_formed:
             return 0
         return sum(1 for char, mask in zip(text, digits) if self.templates.add(char, mask))
+

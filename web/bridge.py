@@ -44,7 +44,7 @@ from mapleexp.vision import meso as mesovision
 from mapleexp.vision import expcoupon as couponvision
 from mapleexp.vision import prayer as prayervision
 from mapleexp.vision import ocr, panels, pngio
-from mapleexp.vision import scaling
+from mapleexp.vision import scaling, uiscale
 from mapleexp.core.reading import StatusReading
 from mapleexp.vision.locate import closing_bracket_columns, locate_exp_field
 from mapleexp.vision.reader import StatusReader
@@ -193,6 +193,12 @@ class WebSession:
         # 遊戲被放大顯示時，原始畫面上要縮回原大小的那個框；頁面照它縮好畫面再送進來。
         self.view: scaling.View | None = None
         self._view_probed_at = -VIEW_PROBE_SEC
+        # 只有介面（狀態列、小地圖…）各自放大、縮不回去的時候（``vision/uiscale.py``）：頁面照送原始畫面，
+        # 經驗值用放大的字形在原尺寸上比；其他讀取（楓幣、祈禱、等級…）在這裡縮成原大小的畫面上讀，
+        # 它們記下的位置都是縮小後的座標，交給頁面前再換回原始畫面的座標。
+        self.ui: uiscale.ScaledTemplates | None = None
+        self._ui_cache: dict[float, uiscale.ScaledTemplates] = {}
+        self._native: np.ndarray | None = None
 
         # 身分：等級、職業、角色名
         self.level_reader = ident.LevelReader()
@@ -257,6 +263,9 @@ class WebSession:
         # 楓幣：要開著背包才讀得到。跟經驗值各算各的，換地圖不重算（錢在哪裡賺都是錢）。
         self.meso = MesoTracker(window_sec=RATE_WINDOW_SEC)
         self.meso_reader = mesovision.MesoReader()
+        # 介面放大時用的楓幣、等級讀取器（每個倍率一組，見 ``uiscale.LayeredTemplates``）。
+        self._meso_scaled: dict[float, mesovision.MesoReader] = {}
+        self._level_scaled: dict[float, ident.LevelReader] = {}
         self._meso_rect: tuple[int, int, int, int] | None = None
         self._meso_searched_at = -MESO_SEARCH_INTERVAL_SEC
         self._meso_misses = 0
@@ -272,6 +281,9 @@ class WebSession:
         self._prayer_wide_at = float("-inf")
         self._prayer_wide_misses = 0                        # 大範圍搜尋連續幾次沒找到
         self._prayer_read: dict | None = None     # 這一格實際讀到什麼（匯出樣本用），沒找到圖示是 None
+        # 介面放大時：圖示在原尺寸畫面上的取樣起點（對應哪個縮小後的位置），和上一格數字用的起點。
+        self._prayer_lock: tuple | None = None
+        self._prayer_phases: tuple | None = None
         self._frame_at: float | None = None       # 收到這一格畫面的時間：倒數要照截圖當下算，不是照處理完的時間
 
         # 經驗加倍券：一直都在找（不用開關），只回答現在幾倍、持續多久；用了多久由頁面照活躍時間累計。
@@ -285,6 +297,47 @@ class WebSession:
     def feed_frame(self, rgba, width: int, height: int) -> None:
         self._frame_at = time.monotonic()
         self.capturer.set_frame(rgba, width, height)
+        self._native = None
+
+    # ---------------------------------------------------------------- 介面放大
+
+    @property
+    def exp_templates(self):
+        """讀經驗值用的字形：介面放大時是放大過的那一組。"""
+        return self.ui if self.ui is not None else self.templates
+
+    @property
+    def ui_scale(self) -> float:
+        return self.ui.scale if self.ui is not None else 1.0
+
+    def _frame(self) -> np.ndarray | None:
+        """經驗值以外的讀取用的畫面：介面放大時縮成原大小（每格算一次），其他時候就是收到的那張。"""
+        frame = self.capturer.frame
+        if self.ui is None or frame is None:
+            return frame
+        if self._native is None:
+            height, width = frame.shape[:2]
+            scale = self.ui.scale
+            view = scaling.View(x=0.0, y=0.0, w=float(width), h=float(height),
+                                width=max(1, int(round(width / scale))), height=max(1, int(round(height / scale))))
+            self._native = np.ascontiguousarray(scaling.resample(frame, view))
+        return self._native
+
+    def _to_native(self, rect):
+        """原始畫面的座標 → 縮小後的畫面座標。"""
+        if rect is None or self.ui is None:
+            return rect
+        k = self.ui.scale
+        return tuple(int(round(v / k)) for v in rect)
+
+    def _to_source(self, rect):
+        """縮小後的畫面座標 → 原始畫面（頁面拿來裁放大圖的那張）的座標。"""
+        if rect is None:
+            return None
+        if self.ui is None:
+            return list(rect)
+        k = self.ui.scale
+        return [int(round(v * k)) for v in rect]
 
     def set_boost(self, factor: float) -> None:
         """經驗加倍券試算：只放大「收益」類的顯示數字，剩餘經驗與存檔用的原始累計不動。"""
@@ -518,36 +571,66 @@ class WebSession:
 
     def _locate(self, force: bool) -> None:
         auto = auto_configure(
-            self.cfg, self.capturer, self.templates, force=force, template_source="內建模板"
+            self.cfg, self.capturer, self.exp_templates, force=force, template_source="內建模板"
         )
         self.message = auto.message
         if auto.located is not None:
             self.rect = auto.located.rect
         if auto.ok and self.reader is None:
-            self.reader = StatusReader(self.capturer, self.cfg.reader, self.templates)
+            self.reader = StatusReader(self.capturer, self.cfg.reader, self.exp_templates)
 
     def source_changed(self) -> None:
         """分享的畫面大小變了（換視窗、視窗縮放）：之前猜的放大倍率作廢，下一格起送進來的是原始畫面。"""
-        if self.view is not None:
+        if self.view is not None or self.ui is not None:
             self.view = None
+            self.ui = None
+            self._native = None
             self._forget_positions()
         self._view_probed_at = -VIEW_PROBE_SEC
 
     def _maybe_probe_view(self) -> None:
-        """原始畫面找不到經驗值欄位：猜是不是遊戲把小畫面放大了，猜中就縮回去、從這一格就照原大小讀。"""
+        """原始畫面找不到經驗值欄位：看是不是遊戲畫面被放大了。
+
+        先量狀態列算出放大倍率（``uiscale.measure``）。整張畫面一起放大（``scaling``）的話縮回去
+        就讀得到，之後頁面照框縮好再送；縮回去還是讀不到，就是介面各自放大，改用放大的字形
+        在原尺寸上讀（``uiscale``）。兩種都只試量出來的那個倍率，不用每種解析度都縮一次。
+        """
         frame = self.capturer.frame
         now = time.monotonic()
-        if self.view is not None or frame is None or now - self._view_probed_at < VIEW_PROBE_SEC:
+        if self.view is not None or self.ui is not None or frame is None:
+            return
+        if now - self._view_probed_at < VIEW_PROBE_SEC:
             return
         self._view_probed_at = now
-        view = scaling.find_view(frame, self.templates)
-        if view is None:
+        bar = uiscale.measure(frame)
+        if bar is not None and bar.scale < scaling.MIN_SCALE:
             return
-        self.view = view
+        # 量不到狀態列（被擋住、版面不一樣）就照舊每種解析度都試；介面各自放大的情況一定要量得到倍率。
+        view = scaling.find_view(frame, self.templates, scale=bar.scale if bar is not None else None)
+        if view is not None:
+            self.view = view
+            self._forget_positions()
+            self.capturer.frame = np.ascontiguousarray(scaling.resample(frame, view))
+            self._locate(force=True)
+            self._notices.append(f"遊戲畫面是 {view.width}x{view.height} 放大顯示的，改成縮回原大小辨識。")
+            return
+        if bar is None:
+            return
+        key = round(bar.scale, 3)
+        if key not in self._ui_cache:
+            self._ui_cache[key] = uiscale.ScaledTemplates(self.templates, bar.scale)
+        ui = self._ui_cache[key]
+        ui.region = bar.region(int(frame.shape[0]))
+        self.ui = ui
+        self._native = None
         self._forget_positions()
-        self.capturer.frame = np.ascontiguousarray(scaling.resample(frame, view))
         self._locate(force=True)
-        self._notices.append(f"遊戲畫面是 {view.width}x{view.height} 放大顯示的，改成縮回原大小辨識。")
+        if self.reader is None:
+            self.ui = None          # 放大的字形也讀不到：不是這個原因，等下次再量
+            self._native = None
+            self._forget_positions()
+            return
+        self._notices.append(f"遊戲介面放大了 {bar.scale:.2f} 倍，改用放大的字形在原尺寸畫面上辨識。")
 
     def _forget_positions(self) -> None:
         """畫面座標換了一套：記下的位置（經驗值、楓幣框、小地圖、祈禱圖示）都要重找。"""
@@ -559,6 +642,7 @@ class WebSession:
         self._forget_minimap()
         self._minimap_searched_at = -MINIMAP_SEARCH_INTERVAL_SEC
         self._prayer_size = None
+        self._prayer_lock = self._prayer_phases = None
         self._coupon_icon = None
         self._coupon_searched_at = float("-inf")
         self._rois = dict(EMPTY_ROIS)
@@ -572,7 +656,7 @@ class WebSession:
             return reading
         # 整個欄位內都找：升級後經驗歸零、數字變短，``]`` 會離開 ROI 的右緣往左移，
         # 但資料是完整的。只看右緣的話每一格都會被當成被擋住，永遠卡在「無法讀取」。
-        if closing_bracket_columns(frame, rect, left_reach=rect[2] - rect[0]):
+        if closing_bracket_columns(frame, rect, left_reach=rect[2] - rect[0], scale=self.ui_scale):
             return reading
         self.occluded = True
         return StatusReading.failed(
@@ -609,17 +693,17 @@ class WebSession:
             return False
         current = self._current_rect()
         if require_wider and current is not None:
-            found = locate_exp_field(frame, self.templates, near=current,
+            found = locate_exp_field(frame, self.exp_templates, near=current,
                                      first_try=(self.cfg.reader.threshold, self.cfg.reader.invert))
         else:
-            found = locate_exp_field(frame, self.templates)
+            found = locate_exp_field(frame, self.exp_templates)
         if found is None or not found.confident:
             return False
         left, _top, right, _bottom = current or (0, 0, 0, 0)
         if require_wider:
             if found.rect[2] - found.rect[0] <= right - left:
                 return False
-        elif self.require_bracket and not closing_bracket_columns(frame, found.rect):
+        elif self.require_bracket and not closing_bracket_columns(frame, found.rect, scale=self.ui_scale):
             return False
         self.cfg.reader.exp_roi = found.roi
         self.cfg.reader.threshold = found.threshold
@@ -636,8 +720,8 @@ class WebSession:
         跟桌面版一樣，等級走「模板優先、認不出才 OCR」：OCR 的結果會教給模板，
         之後都走快路。
         """
-        frame = self.capturer.frame
-        rect = self._current_rect()
+        frame = self._frame()
+        rect = self._to_native(self._current_rect())
         if frame is None or rect is None:
             return
         found = ident.scan(frame, None, exp_rect=rect, map_rect=self._minimap_body)
@@ -656,8 +740,15 @@ class WebSession:
                 self._rois[key] = value
 
         zone = found.zone
+        reader = self.level_reader
+        if zone is not None and self.ui is not None:
+            # 介面放大：方塊在縮小的畫面上找，數字回原尺寸的畫面上切、上讀（縮小的會縮壞）。
+            source = self.capturer.frame
+            zone = ident.cut_level_zone(source, uiscale.inner_rect(zone.rect, self.ui.scale,
+                                                                   source.shape[1], source.shape[0]))
+            reader = self._level_active
         if zone is not None and zone.digits:
-            value = self.level_reader.read_templates(zone)
+            value = reader.read_templates(zone)
             if value is not None and value < self._level_floor():
                 value = None        # 等級不會降：模板認錯了，交給 OCR
             if value is not None:
@@ -669,6 +760,16 @@ class WebSession:
             self._maybe_request_character(found.name_image)
 
         self._scan_map(frame, found)
+
+    @property
+    def _level_active(self) -> ident.LevelReader:
+        if self.ui is None:
+            return self.level_reader
+        key = round(self.ui.scale, 3)
+        if key not in self._level_scaled:
+            self._level_scaled[key] = ident.LevelReader(
+                uiscale.LayeredTemplates(self.level_reader.templates, self.ui.scale))
+        return self._level_scaled[key]
 
     def _forget_minimap(self) -> None:
         self._minimap_body = None
@@ -724,7 +825,7 @@ class WebSession:
 
     def _finish_minimap_search(self, ctx: dict, texts) -> None:
         """哪一條標題列讀起來像「小地圖」，它底下就是名稱區所在的內容區。"""
-        frame = self.capturer.frame
+        frame = self._frame()
         if not texts or frame is None:
             self.map_status = "標題列的文字辨識沒有回答"
             return
@@ -839,7 +940,7 @@ class WebSession:
     # ---------------------------------------------------------------- 楓幣
 
     def _scan_meso(self) -> None:
-        frame = self.capturer.frame
+        frame = self._frame()
         if frame is None:
             return
         now = time.monotonic()
@@ -852,19 +953,37 @@ class WebSession:
             self._meso_misses = 0
         if rect is None and now - self._meso_searched_at >= MESO_SEARCH_INTERVAL_SEC:
             self._meso_searched_at = now
-            rect = self._meso_rect = mesovision.find_meso_box(frame)
+            rect = self._meso_rect = mesovision.find_meso_box(frame, cut=self._cut_meso)
             self._meso_misses = 0
 
         value = None
-        zone = mesovision.cut_zone(frame, rect) if rect is not None and self._meso_misses == 0 else None
+        zone = self._cut_meso(rect) if rect is not None and self._meso_misses == 0 else None
         if zone is not None:
-            value = self.meso_reader.read_templates(zone)
+            value = self._meso_active.read_templates(zone)
             self._meso_raw = f"{value:,}" if value is not None else zone.pattern.replace("D", "?")
             if value is None and zone.well_formed and self._ocr_ready and self._meso_may_retry(zone):
                 self._request_meso(zone)
         else:
             self._meso_raw = ""
         self.meso.feed(now, value)
+
+    def _cut_meso(self, rect):
+        """切楓幣框裡的字。``rect`` 是 ``_frame()`` 上的框；介面放大時改到原尺寸的畫面上切（縮小的會縮壞）。"""
+        if self.ui is None:
+            return mesovision.cut_zone(self._frame(), rect)
+        source = self.capturer.frame
+        height, width = source.shape[:2]
+        return mesovision.cut_zone(source, uiscale.inner_rect(rect, self.ui.scale, width, height))
+
+    @property
+    def _meso_active(self):
+        if self.ui is None:
+            return self.meso_reader
+        key = round(self.ui.scale, 3)
+        if key not in self._meso_scaled:
+            self._meso_scaled[key] = mesovision.MesoReader(
+                uiscale.LayeredTemplates(self.meso_reader.templates, self.ui.scale))
+        return self._meso_scaled[key]
 
     def _meso_key(self, zone) -> str:
         return hashlib.blake2s(zone.shape_key.encode(), digest_size=6).hexdigest()
@@ -880,9 +999,10 @@ class WebSession:
         image = mesovision.ocr_image(zone)
         images = [_png_data_url(ocr.prepare(image, scale=s, bright_text=False, contrast=True))
                   for s in MESO_OCR_SCALES]
-        self._request_ocr(f"meso:{self._meso_key(zone)}", "digits", images, {"zone": zone})
+        # 讀取器跟著一起記：OCR 回來之前介面倍率可能變了，字形要教給切出它的那一個。
+        self._request_ocr(f"meso:{self._meso_key(zone)}", "digits", images, {"zone": zone, "reader": self._meso_active})
 
-    def _finish_meso(self, zone, texts) -> None:
+    def _finish_meso(self, zone, texts, reader=None) -> None:
         """跟等級同一套規矩：位數對的答案至少兩個、而且全部一致才信，信了就教給模板。"""
         self._meso_last_try = time.monotonic()
         expected = len(zone.digits)
@@ -894,7 +1014,8 @@ class WebSession:
             return
         self._meso_ocr_misses.pop(key, None)
         value = int(exact[0])
-        self._teach("meso", self.meso_reader.templates, lambda: self.meso_reader.teach(zone, value), value)
+        reader = reader if reader is not None else self.meso_reader
+        self._teach("meso", reader.templates, lambda: reader.teach(zone, value), value)
 
     # ---------------------------------------------------------------- 神聖祈禱
 
@@ -902,7 +1023,7 @@ class WebSession:
         self._prayer_read = None
         if not self.prayer.enabled:
             return
-        frame = self.capturer.frame
+        frame = self._frame()
         if frame is None:
             return
         now = self._frame_at if self._frame_at is not None else time.monotonic()
@@ -912,7 +1033,9 @@ class WebSession:
             self.prayer.feed(now, seen=False)
             return
         self._prayer_icon = found[:2]
-        read = prayervision.read_timer(frame, self._prayer_icon)
+        read = self._read_prayer_scaled(found) if self.ui is not None else None
+        if read is None:
+            read = prayervision.read_timer(frame, self._prayer_icon)
         if read is None:
             self.prayer.feed(now, seen=False)
             return
@@ -920,6 +1043,35 @@ class WebSession:
                              "match": round(read.score, 3), "margin": round(read.margin, 3), "yellow": read.yellow}
         seconds = read.value if read.kind == prayervision.SECONDS else None
         self.prayer.feed(now, seen=True, kind=read.kind, seconds=seconds, score=read.score)
+
+    def _read_prayer_scaled(self, found):
+        """介面放大時，回原尺寸的畫面讀數字（``prayer.read_timer`` 的 ``scale``）。
+
+        縮小的畫面上數字的筆畫會被縮壞（「37」讀成「27」），所以縮小的畫面只拿來找圖示。圖示在縮小畫面上的
+        位置沒變就沿用上一格對好的取樣起點（仍然對得上才用），變了才重新對。對不上回傳 None（改讀縮小的）。
+        """
+        source = self.capturer.frame
+        scale = self.ui.scale
+        icon = found[:2]
+        lock = self._prayer_lock
+        if lock is not None and lock[0] == icon:
+            pixels = uiscale.sample(source, scale, np.arange(prayervision.ICON_H), np.arange(prayervision.ICON_W),
+                                    lock[1][1], lock[1][0])
+            if pixels is None or prayervision.icon_score(pixels) < prayervision.MATCH_MIN_SCORE:
+                lock = None
+        else:
+            lock = None
+        if lock is None:
+            self._prayer_phases = None
+            located = prayervision.locate_scaled(source, (icon[0] * scale, icon[1] * scale), scale)
+            if located is None:
+                self._prayer_lock = None
+                return None
+            lock = (icon, located[:2])
+        self._prayer_lock = lock
+        read = prayervision.read_timer(source, lock[1], scale, hint=self._prayer_phases)
+        self._prayer_phases = read.phases if read is not None else None
+        return read
 
     def _find_prayer_icon(self, frame: np.ndarray, now: float) -> tuple[int, int, float] | None:
         """上一格的位置 → 上次看到的那一列 → 最上面那一排，都沒有才隔一陣子大範圍找一次。"""
@@ -963,7 +1115,7 @@ class WebSession:
         推出來，沒有小地圖就看祈禱圖示那一列，都沒有就只看畫面最上面（``vision/expcoupon.py``）。
         """
         self._coupon_read = None
-        frame = self.capturer.frame
+        frame = self._frame()
         if frame is None:
             return
         now = self._frame_at if self._frame_at is not None else time.monotonic()
@@ -975,7 +1127,14 @@ class WebSession:
             anchor = couponvision.expected_top(self._minimap_body[1])
         elif self._prayer_row is not None:
             anchor = self._prayer_row
-        found = couponvision.find(frame, hint=self._coupon_icon, anchor=anchor)
+        if self.ui is None:
+            found = couponvision.find(frame, hint=self._coupon_icon, anchor=anchor)
+        else:
+            # 縮小的畫面上圖示與倍率字樣都會被縮壞一點：門檻放低先找，再回原尺寸的畫面確認、認倍率。
+            found = couponvision.find(frame, hint=self._coupon_icon, anchor=anchor,
+                                      min_score=couponvision.SCALED_FIND_SCORE)
+            if found is not None:
+                found = couponvision.read_scaled(self.capturer.frame, found, self.ui.scale)
         if found is None:
             if self._coupon_icon is None:
                 self._coupon_searched_at = now
@@ -1024,7 +1183,7 @@ class WebSession:
 
     def _request_level(self, zone) -> None:
         images = [_png_data_url(ocr.prepare(zone.image, scale=s, contrast=True)) for s in LEVEL_OCR_SCALES]
-        self._request_ocr(f"level:{zone.shape_key}", "digits", images, {"zone": zone})
+        self._request_ocr(f"level:{zone.shape_key}", "digits", images, {"zone": zone, "reader": self._level_active})
 
     def _maybe_request_character(self, image: np.ndarray) -> None:
         now = time.monotonic()
@@ -1092,7 +1251,7 @@ class WebSession:
             return
         texts = json.loads(texts_json) if texts_json else None
         if rid.startswith("level:"):
-            self._finish_level(ctx["zone"], texts)
+            self._finish_level(ctx["zone"], texts, ctx.get("reader"))
         elif rid.startswith("character:"):
             self._finish_character(ctx, texts)
         elif rid.startswith("title:"):
@@ -1100,12 +1259,16 @@ class WebSession:
         elif rid.startswith("map:"):
             self._finish_map_name(ctx, texts)
         elif rid.startswith("meso:"):
-            self._finish_meso(ctx["zone"], texts)
+            self._finish_meso(ctx["zone"], texts, ctx.get("reader"))
 
     def _teach(self, kind: str, templates: TemplateSet, teach, value: int) -> None:
         """教字形，並把真的新加進去的那幾張記下來等頁面回報。"""
         before = len(templates)
         teach()
+        if isinstance(templates, uiscale.LayeredTemplates):
+            # 介面放大時學的是放大過的字形（各自放大，同一個數字有好幾種長相）：只在這裡用，不回報，
+            # 免得混進整理內建字形用的回報裡（回報記的畫面大小分不出是不是這種情況）。
+            return
         for template in templates.added_since(before):
             self._learned.append({"kind": kind, **pack(template), "value": str(value)})
 
@@ -1119,7 +1282,7 @@ class WebSession:
             return True
         return time.monotonic() - self._level_last_try >= LEVEL_SLOW_RETRY_SEC
 
-    def _finish_level(self, zone, texts) -> None:
+    def _finish_level(self, zone, texts, reader=None) -> None:
         """每個倍率各給一個答案，同樣位數的答案至少兩個一致才採用。
 
         位數用 ``zone.digits``（色鍵切出來的字形數）當基準：Tesseract 在糊掉的畫面上常
@@ -1161,7 +1324,8 @@ class WebSession:
             return
         self._level_misses.pop(key, None)
         if exact:
-            self._teach("level", self.level_reader.templates, lambda: self.level_reader.teach(zone, value), value)
+            reader = reader if reader is not None else self.level_reader
+            self._teach("level", reader.templates, lambda: reader.teach(zone, value), value)
 
     def _finish_character(self, ctx: dict, texts) -> None:
         """``texts`` 是 [[行1各倍率], [行2各倍率]]：職業那行取字數最多的，名字那行各倍率投票。"""
@@ -1233,6 +1397,7 @@ class WebSession:
             "rect": list(rect) if rect else None,
             "frame_size": [int(frame.shape[1]), int(frame.shape[0])] if frame is not None else None,
             "view": self.view.to_dict() if self.view is not None else None,
+            "ui_scale": round(self.ui.scale, 4) if self.ui is not None else None,
             "raw_exp": raw_exp,
             "level": self.level,
             "job": self.job,
@@ -1248,11 +1413,12 @@ class WebSession:
             "ocr": self._take_ocr_outbox(),
             "notices": self._take_notices(),
             "learned": self._take_learned(),
+            # 經驗值以外的位置是在縮小後的畫面上找的（介面放大時），換回頁面手上那張的座標。
             "rois": {"exp": list(rect) if rect else None,
-                     "meso": list(self._meso_rect) if self._meso_rect else None,
-                     "prayer": self._prayer_rect(),
-                     "coupon": self._coupon_rect(),
-                     **{k: list(v) if v else None for k, v in self._rois.items()}},
+                     "meso": self._to_source(self._meso_rect),
+                     "prayer": self._to_source(self._prayer_rect()),
+                     "coupon": self._to_source(self._coupon_rect()),
+                     **{k: self._to_source(v) if v else None for k, v in self._rois.items()}},
         }
         if snapshot is None:
             data["state"] = "等待經驗值欄位"
