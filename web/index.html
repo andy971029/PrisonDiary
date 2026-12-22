@@ -536,6 +536,8 @@
   .zk-row input { width: 74px; font: 700 15px var(--mono); letter-spacing: .1em; padding: 4px 6px; text-align: center;
     color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 2px; }
   .zk-err { color: var(--bad); font-size: 12px; margin: 0; }
+  .zk-notice { margin: 0; padding: 4px 8px; font-size: 13px; font-weight: 700; flex: none;
+    color: var(--on-accent); background: var(--accent); border-radius: 2px; }
   table.zk-mates { width: 100%; border-collapse: collapse; font-size: 12px; }
   table.zk-mates th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 6px 2px 0; }
   table.zk-mates td { border-top: 1px solid var(--line); padding: 3px 6px 3px 0; white-space: nowrap; }
@@ -1369,7 +1371,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.1</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.2</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1899,6 +1901,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.67.2", "date": "2026-12-23", "notes": ["炎魔組隊：有人加入或離開你的房間時，會跳出一行提醒並響一聲，房主解散時隊員也會收到。", "炎魔小工具展開著（或小浮窗切在炎魔）時改成每 5 秒同步一次，在村莊等隊友加入不用再等上一分鐘。"]},
   {"v": "0.67.1", "date": "2026-12-22", "notes": ["介面被放大的畫面讀神聖祈禱倒數時，有時會把 41 秒這類數字讀成 11 秒，修好了。也因為這樣，上兩版的網站其實到這一版才真的更新上去。"]},
   {"v": "0.67.0", "date": "2026-12-22", "notes": ["新增「炎魔前置任務」第一階段小工具：依所在的區域顯示標好的小地圖，紅框是回家卷軸秘笈、黃框是寶箱鑰匙、藍框是打了會傳回外區的寶箱。", "會幫你記哪些區域打完了：離開一張圖就記成打完（外區要自己勾），也可以手動勾；打完的區域合計拿到幾張卷軸、幾把鑰匙。出到通往殘暴炎魔之門會自動清空，也可以按「重置進度」。", "可以局外組隊：每個人有一組 4 位數的房間代碼，輸入隊友的代碼就加進同一間，互相看得到在哪一區、打完了哪些。小浮窗也有「炎魔」鈕可以切過去。"]},
   {"v": "0.66.0", "date": "2026-12-22", "notes": ["支援遊戲解析度設得比視窗大、介面被放大的畫面（例如設定 3840x2160、分享出來是 2560x1440）：以前一直顯示「找不到經驗值欄位」，現在經驗值、等級、楓幣、神聖祈禱倒數和經驗加倍券都讀得到。", "第一次辨識這種畫面要多等一兩秒量放大倍率，之後跟平常一樣快。"]},
@@ -4208,6 +4211,7 @@ function setMiniTool(win, tool) {
   }
   renderGoddess(true);
   renderZakum(true);
+  if (zk.on && uploadOn) zkSyncSoon();     // 切過來就改成 5 秒同步
 }
 
 async function toggleMini() {
@@ -4277,8 +4281,10 @@ const ZK_MAPS = [
 const ZK_BY_ID = new Map(ZK_MAPS.map((m) => [m[0], m]));
 const ZK_ALL = ZK_MAPS.reduce((a, m) => [a[0] + m[3], a[1] + m[4]], [0, 0]);
 const ZK_STORE = "mapleexp.zakum.v1";
-const ZK_FAST_MS = 5000;        // 組隊中、或人在第一階段裡：5 秒同步一次
+const ZK_FAST_MS = 5000;        // 組隊中、人在第一階段裡、或正看著這個小工具：5 秒同步一次
 const ZK_SLOW_MS = 60000;       // 其他時候一分鐘一次（拿代碼、讓隊友知道還在線上）
+const ZK_NOTICE_MS = 20000;     // 有人加入、離開的提醒留多久
+const ZK_NOTICE_SOUND = "two-tone";
 const ZK_AREA_MS = 10 * 60000;  // 離開第一階段的地圖多久內還算「在打」
 const zk = {
   on: false,            // 小浮窗切到炎魔小工具
@@ -4293,6 +4299,7 @@ const zk = {
   err: "",
   timer: null,
   resetArm: 0,          // 按一次「重置」後幾秒內再按一次才真的清掉
+  notice: null,         // { text, at }：有人加入、離開房間的提醒
 };
 
 (function zkLoad() {
@@ -4411,6 +4418,7 @@ function zkPartyHtml() {
       <button class="secondary" data-zk-leave${inParty ? "" : " disabled"} title="房主離開就是解散，大家各自回自己的房間">離開房間</button>
     </div>
     ${zk.err ? `<p class="zk-err">${zkEsc(zk.err)}</p>` : ""}
+    ${zkNoticeText() ? `<p class="zk-notice">${zkEsc(zkNoticeText())}</p>` : ""}
     ${inParty ? `<table class="zk-mates"><thead><tr><th>隊員</th><th>位置</th><th class="num" title="打完的地圖">打完</th>
       <th class="num" title="回家卷軸秘笈"><img src="${zkIcon("scroll.png")}" alt="卷軸" width="14"></th>
       <th class="num" title="寶箱鑰匙"><img src="${zkIcon("key.png")}" alt="鑰匙" width="14"></th></tr></thead><tbody>${rows.join("")}</tbody></table>` : ""}`;
@@ -4422,7 +4430,7 @@ function zkResetButton() {
 }
 
 function renderZakum(force = false) {
-  const key = JSON.stringify([zk.here, zk.view, [...zk.done], zk.room, zk.err, zk.code, Date.now() - zk.resetArm < 3000, zk.on]);
+  const key = JSON.stringify([zk.here, zk.view, [...zk.done], zk.room, zk.err, zk.code, Date.now() - zk.resetArm < 3000, zk.on, zkNoticeText()]);
   const main = $("zk-main");
   if (force || main.dataset.key !== key) {
     main.dataset.key = key;
@@ -4458,7 +4466,8 @@ function renderZakumMini(key, force) {
   const party = zk.room?.party
     ? `房間 ${zk.room.room}：` + mates.map((m) => `${m.name || m.code} ${zkTotals(m.done).n}/${ZK_MAPS.length}${m.here ? "@" + m.here : ""}`).join("　")
     : `房間代碼 ${zk.code || "----"}（組隊在主頁設定）`;
-  panel.innerHTML = `${zkViewHead(true)}${zkTotalsHtml()}${zkPic()}${zkChips()}<div class="zk-party-line" title="${zkEsc(party)}">${zkEsc(party)}</div>`;
+  const notice = zkNoticeText();
+  panel.innerHTML = `${zkViewHead(true)}${notice ? `<p class="zk-notice">${zkEsc(notice)}</p>` : ""}${zkTotalsHtml()}${zkPic()}${zkChips()}<div class="zk-party-line" title="${zkEsc(party)}">${zkEsc(party)}</div>`;
 }
 
 function onZakumClick(e) {
@@ -4496,6 +4505,7 @@ async function zkCall(path, extra) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { zk.err = data.error || `後端回應 ${res.status}`; return; }
     zk.err = "";
+    zkNotify(zk.room, data, path);
     zk.room = data;
     if (data.code && data.code !== zk.code) { zk.code = data.code; zkSave(); }
     if (path !== "/api/zakum/sync") zkSyncSoon();
@@ -4506,6 +4516,31 @@ async function zkCall(path, extra) {
   }
 }
 
+// 同一間房裡多了誰、少了誰；房主解散時隊員也收到一則。自己加入、離開的那一下不提醒。
+function zkNotify(before, after, path) {
+  if (!before || path !== "/api/zakum/sync") return;
+  const label = (m) => m.name || `代碼 ${m.code}`;
+  const others = (room) => new Map((room.members || []).filter((m) => !m.me).map((m) => [m.code, m]));
+  let lines = [];
+  if (before.room === after.room) {
+    const was = others(before), now = others(after);
+    for (const [code, m] of now) if (!was.has(code)) lines.push(`${label(m)} 加入了房間`);
+    for (const [code, m] of was) if (!now.has(code)) lines.push(`${label(m)} 離開了房間`);
+  } else if (before.party && !after.party) {
+    lines = ["房主離開，房間解散了"];
+  }
+  if (!lines.length) return;
+  const text = lines.join("、");
+  zk.notice = { text, at: Date.now() };
+  log(`炎魔組隊：${text}`);
+  playSound(ZK_NOTICE_SOUND);
+  setTimeout(() => renderZakum(), ZK_NOTICE_MS + 100);
+}
+
+function zkNoticeText() {
+  return zk.notice && Date.now() - zk.notice.at < ZK_NOTICE_MS ? zk.notice.text : "";
+}
+
 function zkSync() {
   const who = $("id-char").textContent.trim();
   const here = zk.here ? ZK_BY_ID.get(zk.here)[1] : zk.name.endsWith(" " + ZK_GATE) ? ZK_GATE : "";
@@ -4514,7 +4549,9 @@ function zkSync() {
 
 function zkSchedule() {
   clearTimeout(zk.timer);
-  const busy = zk.room?.party || Date.now() - zk.areaAt < ZK_AREA_MS;
+  // 主頁那塊展開著（而且分頁看得到）、或小浮窗切在炎魔時也算，房主等人加入時才不會等上一分鐘
+  const watching = zk.on || ($("zakum").open && document.visibilityState === "visible");
+  const busy = zk.room?.party || watching || Date.now() - zk.areaAt < ZK_AREA_MS;
   zk.timer = setTimeout(async () => { await zkSync(); zkSchedule(); }, busy ? ZK_FAST_MS : ZK_SLOW_MS);
 }
 
@@ -4528,7 +4565,8 @@ $("zk-main").addEventListener("click", onZakumClick);
 $("zk-main").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.id === "zk-join-code") $("zk-main").querySelector("[data-zk-join]")?.click();
 });
-rememberFold("zakum", "mapleexp.zakumOpen");
+rememberFold("zakum", "mapleexp.zakumOpen", () => zkSyncSoon());
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && uploadOn) zkSyncSoon(); });
 renderZakum(true);
 if (uploadOn) zkSyncSoon();
 
