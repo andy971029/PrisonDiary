@@ -1267,3 +1267,98 @@ class AdminHttpTest(unittest.TestCase):
         for _ in range(app.ADMIN_FAIL_LIMIT):
             self.assertEqual(self.login("wrong")[0], 401)
         self.assertEqual(self.login()[0], 429)
+
+
+class ZakumRoomsTest(unittest.TestCase):
+    """炎魔前置任務的局外組隊：代碼、加入、離開、同步進度。"""
+
+    A, B, C = "a" * 64, "b" * 64, "c" * 64
+
+    def setUp(self):
+        self.rooms = app.ZakumRooms(ttl=100)
+        # 時間一律用假的（預設 0），不然跟 sync 用的假時間差太多，大家都被當成離線
+        join, leave = self.rooms.join, self.rooms.leave
+        self.rooms.join = lambda owner, code, now=0: join(owner, code, now=now)
+        self.rooms.leave = lambda owner, now=0: leave(owner, now=now)
+
+    def sync(self, owner, now=0, **data):
+        return self.rooms.sync(owner, data, now=now)
+
+    def test_each_browser_gets_a_four_digit_code_and_keeps_the_one_it_asks_for(self):
+        a = self.sync(self.A, code="1234")
+        self.assertEqual((a["code"], a["room"], a["party"]), ("1234", "1234", False))
+        b = self.sync(self.B, code="1234")      # 已經是別人的，換一組
+        self.assertRegex(b["code"], r"^[1-9][0-9]{3}$")
+        self.assertNotEqual(b["code"], "1234")
+        self.assertEqual(self.sync(self.A, code="9999")["code"], "1234")   # 有了就不換
+
+    def test_join_shares_progress_and_locks_until_leaving(self):
+        a = self.sync(self.A, name="阿明", here="1-1區域", done=[280010010])
+        b = self.sync(self.B, name="小華")
+        self.sync(self.C)
+        view = self.rooms.join(self.B, a["code"], now=1)
+        self.assertTrue(view["party"])
+        self.assertEqual([m["name"] for m in view["members"]], ["阿明", "小華"])   # 房主排第一
+        self.assertEqual(view["members"][0]["done"], [280010010])
+        self.assertTrue(view["members"][0]["host"])
+        # 加入別人的人、被加入的房主都不能再加別人
+        with self.assertRaises(app.Taken):
+            self.rooms.join(self.B, self.sync(self.C)["code"])
+        with self.assertRaises(app.Taken):
+            self.rooms.join(self.A, self.sync(self.C)["code"])
+        # 第三個人輸入隊員的代碼也是進同一間
+        view = self.rooms.join(self.C, b["code"])
+        self.assertEqual(view["room"], a["code"])
+        self.assertEqual(len(view["members"]), 3)
+        # 隊員離開：回自己的房間，可以再加別人
+        self.assertFalse(self.rooms.leave(self.C)["party"])
+        # 房主離開：解散
+        self.rooms.leave(self.A)
+        self.assertFalse(self.sync(self.B)["party"])
+        self.assertEqual(self.rooms.join(self.B, self.sync(self.C)["code"])["room"], self.sync(self.C)["code"])
+
+    def test_bad_input(self):
+        a = self.sync(self.A)
+        for code in ("12", "0123", 1234, None):
+            with self.assertRaises(app.Invalid):
+                self.rooms.join(self.B, code)
+        with self.assertRaises(app.Invalid):
+            self.rooms.join(self.A, a["code"])
+        with self.assertRaises(LookupError):
+            self.rooms.join(self.A, "1000" if a["code"] != "1000" else "1001")
+        for done in ([1], "x", [True], [280010010] * 40):
+            with self.assertRaises(app.Invalid):
+                self.sync(self.A, done=done)
+        with self.assertRaises(app.Invalid):
+            self.sync(self.A, name="x" * 30)
+
+    def test_room_is_capped(self):
+        host = self.sync(self.A)["code"]
+        for i in range(app.ZAKUM_ROOM_MAX - 1):
+            self.rooms.join(f"{i:064x}", host)
+        with self.assertRaises(app.Taken):
+            self.rooms.join(self.B, host)
+
+    def test_idle_players_drop_out_and_free_their_code(self):
+        a = self.sync(self.A, code="4321")
+        self.rooms.join(self.B, a["code"], now=0)
+        view = self.sync(self.B, now=150)          # A 超過 100 秒沒同步
+        self.assertFalse(view["party"])
+        self.assertEqual(self.sync(self.C, now=150, code="4321")["code"], "4321")
+
+
+class ZakumHttpTest(HttpTest):
+    def test_sync_join_leave(self):
+        h = {"Content-Type": "application/json"}
+        ka, kb = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+        status, _, raw = self.call("POST", "/api/zakum/sync", {"key": ka, "name": "阿明", "done": [280010010]}, h)
+        self.assertEqual(status, 200)
+        code = json.loads(raw)["code"]
+        self.assertEqual(self.call("POST", "/api/zakum/sync", {"done": []}, h)[0], 400)    # 一定要金鑰
+        self.assertEqual(self.call("POST", "/api/zakum/join", {"key": kb, "code": "abcd"}, h)[0], 400)
+        status, _, raw = self.call("POST", "/api/zakum/join", {"key": kb, "code": code}, h)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(json.loads(raw)["members"]), 2)
+        self.assertEqual(self.call("POST", "/api/zakum/join", {"key": kb, "code": code}, h)[0], 409)
+        status, _, raw = self.call("POST", "/api/zakum/leave", {"key": kb}, h)
+        self.assertFalse(json.loads(raw)["party"])

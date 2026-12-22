@@ -383,7 +383,7 @@
   .diag-box[open] summary { margin-bottom: 14px; }
   .engine { margin-top: 24px; max-width: 560px; }
   /* ---------- 區塊：主面板用實底＋頂部粗線，次要的（診斷）只留細框 ---------- */
-  .layout > section, #history, #goddess, .book-card, .doll-shop, .doll-stage { background: var(--surface); border: 1px solid var(--line);
+  .layout > section, #history, #goddess, #zakum, .book-card, .doll-shop, .doll-stage { background: var(--surface); border: 1px solid var(--line);
     border-top: 3px solid var(--ink); padding: 18px 22px 20px; }
   .layout { align-items: stretch; }
   .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
@@ -501,14 +501,54 @@
   .gq-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
   /* 中央塔的圖照視窗寬度放，視窗被拉矮時跟著縮小 */
   .gq-tower { display: block; flex: 0 1 auto; min-height: 80px; width: 100%; height: auto; object-fit: contain; }
-  #goddess { margin-top: 20px; }
+  #goddess, #zakum { margin-top: 20px; }
+  /* ---------- 炎魔前置任務第一階段：左邊目前地圖的標記圖，右邊進度與局外組隊；小浮窗也共用 ---------- */
+  .zk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); gap: 14px; align-items: start; }
+  .zk-grid .zk-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  @media (max-width: 860px) { .zk-grid { grid-template-columns: minmax(0, 1fr); } }
+  .zk-pic { display: flex; align-items: center; justify-content: center; min-height: 160px; background: #18181c; }
+  .zk-pic img { display: block; width: 100%; max-height: 560px; object-fit: contain; }
+  .zk-pic .gq-note { padding: 20px; text-align: center; }
+  .zk-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .zk-head h3 { margin-right: auto; }
+  .zk-head button { padding: 2px 8px; font-size: 12px; border-width: 1px; }
+  .zk-head label, .zk-done-here { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+  .zk-head input, .zk-done-here input, .zk-chip input { margin: 0; accent-color: var(--ok); cursor: pointer; }
+  .zk-totals { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 13px; }
+  .zk-totals span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .zk-totals b { font: 700 15px var(--mono); }
+  .zk-totals img, .zk-chip img { width: 18px; height: 18px; image-rendering: pixelated; }
+  .zk-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; }
+  .zk-chip { position: relative; display: flex; align-items: center; gap: 3px; padding: 3px 5px; min-width: 0;
+    border: 1px solid var(--line); background: var(--surface); font-size: 12px; cursor: pointer; }
+  .zk-chip > span { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; }
+  .zk-chip img { width: 14px; height: 14px; }
+  .zk-chip small { font: 700 10px var(--mono); margin-left: -2px; }
+  .zk-chip.done { background: color-mix(in srgb, var(--ok) 22%, var(--surface)); border-color: var(--ok); }
+  .zk-chip.done > span { text-decoration: line-through; text-decoration-color: var(--ok); }
+  .zk-chip.view { box-shadow: inset 0 0 0 2px var(--ink); }
+  .zk-chip.here::after { content: ""; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px;
+    border-radius: 50%; background: var(--accent); }
+  .zk-chip .zk-mates { position: absolute; bottom: -1px; right: 2px; font: 700 9px var(--mono); color: var(--accent); }
+  .zk-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .zk-row button { padding: 4px 10px; font-size: 13px; border-width: 1px; }
+  .zk-code { font: 700 22px var(--mono); letter-spacing: .12em; color: var(--accent); }
+  .zk-row input { width: 74px; font: 700 15px var(--mono); letter-spacing: .1em; padding: 4px 6px; text-align: center;
+    color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 2px; }
+  .zk-err { color: var(--bad); font-size: 12px; margin: 0; }
+  table.zk-mates { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.zk-mates th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 6px 2px 0; }
+  table.zk-mates td { border-top: 1px solid var(--line); padding: 3px 6px 3px 0; white-space: nowrap; }
+  table.zk-mates td.num, table.zk-mates th.num { text-align: right; font-family: var(--mono); }
+  table.zk-mates tr.me td { color: var(--accent); }
+  table.zk-mates .host::after { content: "房主"; margin-left: 4px; padding: 0 3px; font-size: 9px; border: 1px solid currentColor; border-radius: 2px; }
   /* 女神組隊任務、歷史紀錄的標題列可以收合，三角形跟診斷那塊一樣；收起來時標題下面的線和間距拿掉 */
-  #goddess > summary, #history > summary { cursor: pointer; list-style: none; }
-  #goddess > summary::-webkit-details-marker, #history > summary::-webkit-details-marker { display: none; }
-  #goddess > summary h2::before, #history > summary h2::before { content: "▶"; display: inline-block;
+  #goddess > summary, #zakum > summary, #history > summary { cursor: pointer; list-style: none; }
+  #goddess > summary::-webkit-details-marker, #zakum > summary::-webkit-details-marker, #history > summary::-webkit-details-marker { display: none; }
+  #goddess > summary h2::before, #zakum > summary h2::before, #history > summary h2::before { content: "▶"; display: inline-block;
     margin-right: 6px; font-size: 9px; vertical-align: 1px; transition: transform .15s; }
-  #goddess[open] > summary h2::before, #history[open] > summary h2::before { transform: rotate(90deg); }
-  #goddess:not([open]) > summary, #history:not([open]) > summary { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+  #goddess[open] > summary h2::before, #zakum[open] > summary h2::before, #history[open] > summary h2::before { transform: rotate(90deg); }
+  #goddess:not([open]) > summary, #zakum:not([open]) > summary, #history:not([open]) > summary { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
   /* 左邊休息室的唱片直排、中間倉庫地圖拉高，右邊上面封印之室、下面中央塔 */
   .gq-grid { display: grid; grid-template-columns: minmax(220px, 260px) auto minmax(0, 1fr); gap: 14px;
     grid-template-rows: auto 1fr; grid-template-areas: "rest warehouse seal" "rest warehouse tower"; }
@@ -1258,12 +1298,25 @@
       border-radius: 50%; background: var(--coin); }
     #m-meso-rate, #m-cmeso { color: var(--coin); }
     /* 女神組隊任務：切過去時把經驗、楓幣那幾塊換成小工具，內容依地圖名稱自動切換關卡 */
-    .m-who > #m-gq-toggle { margin-left: auto; flex: none; align-self: center; padding: 1px 8px;
+    .m-who > #m-gq-toggle, .m-who > #m-zk-toggle { flex: none; align-self: center; padding: 1px 8px;
       font: 700 11px var(--body); border-width: 1px; }
+    .m-who > #m-gq-toggle { margin-left: auto; }
     body.gq > .m-rate, body.gq > .bar, body.gq > .m-barline, body.gq > dl.m-facts,
-    body.mini:not(.gq) > .m-gq { display: none; }
-    body.mini.gq > .m-gq { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
-    body.mini.compact > .m-gq { display: none; }
+    body.zk > .m-rate, body.zk > .bar, body.zk > .m-barline, body.zk > dl.m-facts,
+    body.mini:not(.gq) > .m-gq, body.mini:not(.zk) > .m-zk { display: none; }
+    body.mini.gq > .m-gq, body.mini.zk > .m-zk { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+    body.mini.compact > .m-gq, body.mini.compact > .m-zk { display: none; }
+    /* 炎魔：圖片撐滿剩下的高度，視窗拉矮時跟著縮 */
+    .m-zk { overflow: hidden !important; }
+    .m-zk h3 { margin: 0; font: 700 14px var(--body); }
+    .m-zk .zk-totals { font-size: 12px; gap: 10px; }
+    .m-zk .zk-totals b { font-size: 13px; }
+    .m-zk .zk-pic { position: relative; flex: 1 1 0; min-height: 120px; }
+    .m-zk .zk-pic img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: contain; }
+    .m-zk .zk-chips { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 2px; flex: none; }
+    .m-zk .zk-chip { padding: 1px 3px; font-size: 10.5px; }
+    .m-zk .zk-chip input, .m-zk .zk-chip img, .m-zk .zk-chip small { display: none; }
+    .m-zk .zk-party-line { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .gq-tabs { display: flex; gap: 3px; flex-wrap: wrap; }
     .gq-tabs button { padding: 1px 6px; font: 500 11px var(--body); border-width: 1px; }
     .gq-tabs button.on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
@@ -1281,8 +1334,9 @@
       <button class="secondary" id="m-close"></button>
     </div>
   </div>
-  <div class="m-who"><span class="m-lv">Lv.<b id="m-level">--</b></span><b id="m-char">--</b><span id="m-map">--</span><button class="secondary" id="m-gq-toggle" title="切換到女神組隊任務小工具">女神</button></div>
+  <div class="m-who"><span class="m-lv">Lv.<b id="m-level">--</b></span><b id="m-char">--</b><span id="m-map">--</span><button class="secondary" id="m-gq-toggle" title="切換到女神組隊任務小工具">女神</button><button class="secondary" id="m-zk-toggle" title="切換到炎魔前置任務小工具">炎魔</button></div>
   <div class="m-gq" id="m-gq"></div>
+  <div class="m-zk" id="m-zk"></div>
   <div class="m-rate"><span id="m-rate" class="rate-num">--</span><span class="rate-side"><span class="rate-pct" id="m-rate-pct"></span><span class="rate-unit">EXP / hr</span></span></div>
   <div class="bar"><div id="m-bar-fill"></div></div>
   <div class="m-barline"><span id="m-bar-text">-- / --</span><b id="m-bar-pct">--</b></div>
@@ -1315,7 +1369,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.66.0</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.0</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1403,6 +1457,13 @@
       <span class="sec-sub" id="gq-where" title="依地圖名稱判斷目前在哪一關">--</span>
     </summary>
     <div class="gq-grid" id="gq-grid"></div>
+  </details>
+  <details id="zakum" open>
+    <summary class="sec-head">
+      <h2>炎魔前置任務<span class="h2-note">（第一階段・阿杜比斯的任務Ⅰ）</span></h2>
+      <span class="sec-sub" id="zk-where" title="依地圖名稱判斷目前在哪一區">--</span>
+    </summary>
+    <div class="zk-grid" id="zk-main"></div>
   </details>
   <details id="history" open>
     <summary class="hist-head">
@@ -1838,6 +1899,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.67.0", "date": "2026-12-22", "notes": ["新增「炎魔前置任務」第一階段小工具：依所在的區域顯示標好的小地圖，紅框是回家卷軸秘笈、黃框是寶箱鑰匙、藍框是打了會傳回外區的寶箱。", "會幫你記哪些區域打完了：離開一張圖就記成打完（外區要自己勾），也可以手動勾；打完的區域合計拿到幾張卷軸、幾把鑰匙。出到通往殘暴炎魔之門會自動清空，也可以按「重置進度」。", "可以局外組隊：每個人有一組 4 位數的房間代碼，輸入隊友的代碼就加進同一間，互相看得到在哪一區、打完了哪些。小浮窗也有「炎魔」鈕可以切過去。"]},
   {"v": "0.66.0", "date": "2026-12-22", "notes": ["支援遊戲解析度設得比視窗大、介面被放大的畫面（例如設定 3840x2160、分享出來是 2560x1440）：以前一直顯示「找不到經驗值欄位」，現在經驗值、等級、楓幣、神聖祈禱倒數和經驗加倍券都讀得到。", "第一次辨識這種畫面要多等一兩秒量放大倍率，之後跟平常一樣快。"]},
   {"v": "0.65.2", "date": "2026-12-20", "notes": ["紙娃娃的當期活動改成每天下午 4 點後換成官網最新的名單；台版新出的時裝、髮型、臉型也會在每天下午 4 點自動檢查、有新的就補進紙娃娃。網頁畫面沒有變化。"]},
   {"v": "0.65.1", "date": "2026-12-20", "notes": ["紙娃娃當期活動勾選框的滑鼠提示簡化成只寫活動名稱和期間。"]},
@@ -3688,6 +3750,7 @@ function render(out, elapsedMs) {
     $("sp-map").querySelector(".empty").textContent = hint;
   }
   $("map-name").textContent = out.map_name || "--";
+  zkFeed(out);
   syncBookTools();
   // 楓幣跟經驗值欄位無關，經驗值還沒找到也照樣顯示。
   drawSpecimen("meso", rois.meso, out.meso?.raw);
@@ -3804,6 +3867,7 @@ let miniFullSize = null;      // 縮小前的視窗外框大小，放大時還�
 
 function syncMini() {
   renderGoddess();
+  renderZakum();
   if (!miniWin || miniWin.closed) return;
   const doc = miniWin.document;
   for (const [mid, id, shorten] of MINI_TEXT) {
@@ -3872,9 +3936,12 @@ function mountMini(win) {
     btn.addEventListener("click", () => setMiniCompact(win, compact));
   }
   if (miniCompact) setMiniCompact(win, true);
-  doc.getElementById("m-gq-toggle").addEventListener("click", () => setGoddess(win, !gq.on));
+  doc.getElementById("m-gq-toggle").addEventListener("click", () => setMiniTool(win, gq.on ? null : "gq"));
   doc.getElementById("m-gq").addEventListener("click", onGoddessClick);
+  doc.getElementById("m-zk-toggle").addEventListener("click", () => setMiniTool(win, zk.on ? null : "zk"));
+  doc.getElementById("m-zk").addEventListener("click", onZakumClick);
   renderGoddess(true);
+  renderZakum(true);
   const close = doc.getElementById("m-close");
   close.innerHTML = ICONS.close;
   close.title = "關閉小浮窗";
@@ -4101,7 +4168,7 @@ function fitMiniHeight(win) {
   if (!win || win.closed) return;
   const doc = win.document;
   if (doc.body.classList.contains("compact")) return;
-  if (doc.body.classList.contains("gq")) return;
+  if (doc.body.classList.contains("gq") || doc.body.classList.contains("zk")) return;
   doc.body.style.height = "auto";
   const chrome = win.outerHeight - win.innerHeight;
   const need = Math.min(Math.ceil(doc.body.getBoundingClientRect().height), win.screen.availHeight - chrome);
@@ -4111,33 +4178,42 @@ function fitMiniHeight(win) {
   try { win.resizeTo(win.outerWidth, need + chrome); } catch { /* 不能改大小就算了 */ }
 }
 
-// 女神小工具用固定的大小（整個視窗含標題列的寬高），切回經驗時還原成切過去前的大小。
-// 都是從「女神／經驗」按鈕呼叫，有使用者點擊，瀏覽器才准改大小。
+// 女神、炎魔小工具各用固定的大小（整個視窗含標題列的寬高），切回經驗時還原成切過去前的大小。
+// 都是從「女神／炎魔／經驗」按鈕呼叫，有使用者點擊，瀏覽器才准改大小。
 const GQ_SIZE = { width: 340, height: 400 };
+const ZK_SIZE = { width: 420, height: 520 };
 let miniExpSize = null;
-function setGoddess(win, on) {
-  if (on === gq.on) return;
-  gq.on = on;
-  // 每次切換都重來：關卡回到目前所在的那一關（不在關卡裡就不選），封印之室的進度清掉。
-  gq.stage = gqStageOf($("map-name").textContent);
-  gq.seal = [];
+// tool：null 是經驗介面，"gq" 女神，"zk" 炎魔
+function setMiniTool(win, tool) {
+  const was = gq.on ? "gq" : zk.on ? "zk" : null;
+  if (tool === was) return;
+  gq.on = tool === "gq";
+  zk.on = tool === "zk";
+  if (gq.on) {
+    // 每次切到女神都重來：關卡回到目前所在的那一關（不在關卡裡就不選），封印之室的進度清掉。
+    gq.stage = gqStageOf($("map-name").textContent);
+    gq.seal = [];
+  }
   if (!win.document.body.classList.contains("compact")) {
     try {
-      if (on) {
-        miniExpSize = [win.outerWidth, win.outerHeight];
-        win.resizeTo(GQ_SIZE.width, GQ_SIZE.height);
+      if (!was) miniExpSize = [win.outerWidth, win.outerHeight];
+      if (tool) {
+        const size = tool === "gq" ? GQ_SIZE : ZK_SIZE;
+        win.resizeTo(size.width, size.height);
       } else if (miniExpSize) {
         win.resizeTo(miniExpSize[0], miniExpSize[1]);
       }
     } catch { /* 不能改大小就算了 */ }
   }
   renderGoddess(true);
+  renderZakum(true);
 }
 
 async function toggleMini() {
   if (miniWin && !miniWin.closed) { miniWin.close(); miniWin = null; syncMiniButton(); return; }
-  // 每次開浮窗都從經驗介面開始，要用女神小工具再按「女神」。
+  // 每次開浮窗都從經驗介面開始，要用女神、炎魔小工具再按按鈕。
   gq.on = false;
+  zk.on = false;
   const size = { width: MINI_WIDTH, height: savedMiniHeight() };
   try {
     if (window.documentPictureInPicture) {
@@ -4167,6 +4243,293 @@ $("mini").addEventListener("click", toggleMini);
 $("gq-grid").addEventListener("click", onGoddessClick);
 rememberFold("goddess", "mapleexp.goddessOpen");
 renderGoddess(true);
+
+// ---------------------------------------------------------------- 炎魔前置任務第一階段（阿杜比斯的任務Ⅰ）
+// 依地圖名稱顯示那一區標好的小地圖（goddess/zakum/<地圖 ID>.webp：紅框回家卷軸秘笈、黃框寶箱鑰匙、藍框傳回外區）。
+// 進度：在一張圖待過、換到別張圖，就把那張記成打完（外區每一洞都會經過，不自動記，要手動勾）；也可以手動勾掉。
+// 打完的圖加總卷軸與鑰匙。出到「通往殘暴炎魔之門」就自動清空進度。
+// 局外組隊：後端給每個瀏覽器一組 4 位數代碼，輸入別人的代碼就進同一間，同房的人的進度互相看得到。
+// 組隊中（加入了別人、或有人加進來）要先離開才能再加別人。房間只放在後端的記憶體裡。
+const ZK_STREET = "阿杜比斯的任務Ⅰ";
+const ZK_GATE = "通往殘暴炎魔之門";
+const ZK_HUB = 280010000;
+// [地圖 ID, 短名, 地圖名稱, 回家卷軸秘笈幾張, 寶箱鑰匙幾把]；位置與數量見 goddess/zakum 的圖
+const ZK_MAPS = [
+  [280010000, "外區", "不知名的廢礦", 3, 0],
+  [280010010, "1-1", "1-1區域", 1, 0], [280010011, "1-2", "1-2區域", 1, 0],
+  [280010020, "2-1", "2-1區域", 1, 0],
+  [280010030, "3-1", "3-1區域", 1, 0], [280010031, "3-2", "3-2區域", 2, 0],
+  [280010040, "4-1", "4-1區域", 0, 0], [280010041, "4-2", "4-2區域", 1, 1],
+  [280010050, "5-1", "5-1區域", 1, 0], [280010060, "6-1", "6-1區域", 1, 0],
+  [280010070, "7-1", "7-1區域", 1, 0], [280010071, "7-2", "7-2區域", 2, 0],
+  [280010080, "8-1", "8-1區域", 2, 0], [280010081, "8-2", "8-2區域", 0, 0],
+  [280010090, "9-1", "9-1區域", 1, 0], [280010091, "9-2", "9-2區域", 2, 1],
+  [280010100, "10-1", "10-1區域", 1, 0], [280010101, "10-2", "10-2區域", 2, 0],
+  [280010110, "11-1", "11-1區域", 1, 1], [280010120, "12-1", "12-1區域", 1, 0],
+  [280010130, "13-1", "13-1區域", 2, 0], [280010140, "14-1", "14-1區域", 1, 1],
+  [280010150, "15-1", "15-1區域", 1, 0],
+  [280011000, "16", "16區域<位在某處的廢礦>", 0, 0], [280011001, "16-1", "16區域之1", 0, 0],
+  [280011002, "16-2", "16區域之2", 0, 1], [280011003, "16-3", "16區域之3", 0, 1],
+  [280011004, "16-4", "16區域之4", 1, 0], [280011005, "16-5", "16區域之5", 1, 1],
+  [280011006, "16-6", "16區域之6", 1, 0],
+];
+const ZK_BY_ID = new Map(ZK_MAPS.map((m) => [m[0], m]));
+const ZK_ALL = ZK_MAPS.reduce((a, m) => [a[0] + m[3], a[1] + m[4]], [0, 0]);
+const ZK_STORE = "mapleexp.zakum.v1";
+const ZK_FAST_MS = 5000;        // 組隊中、或人在第一階段裡：5 秒同步一次
+const ZK_SLOW_MS = 60000;       // 其他時候一分鐘一次（拿代碼、讓隊友知道還在線上）
+const ZK_AREA_MS = 10 * 60000;  // 離開第一階段的地圖多久內還算「在打」
+const zk = {
+  on: false,            // 小浮窗切到炎魔小工具
+  done: new Set(),      // 自己打完的地圖
+  code: "",             // 後端給的房間代碼，記下來下次要回同一組
+  view: null,           // 手動點選要看的地圖；null 就跟著目前所在
+  here: null,           // 目前所在的地圖 ID（不在第一階段就 null）
+  name: "",             // 上一次確認的地圖名稱
+  enterFp: "",          // 進到這個名稱時的地圖指紋：名稱變了但指紋沒變，是名稱重讀，不是換圖
+  areaAt: 0,            // 最後一次在第一階段（或門口）的時間
+  room: null,           // 後端回的房間現況
+  err: "",
+  timer: null,
+  resetArm: 0,          // 按一次「重置」後幾秒內再按一次才真的清掉
+};
+
+(function zkLoad() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ZK_STORE) || "{}");
+    zk.done = new Set((saved.done || []).filter((id) => ZK_BY_ID.has(id)));
+    zk.code = /^[1-9]\d{3}$/.test(saved.code || "") ? saved.code : "";
+  } catch { /* 讀不到就從空的開始 */ }
+})();
+
+function zkSave() {
+  try { localStorage.setItem(ZK_STORE, JSON.stringify({ done: [...zk.done], code: zk.code })); } catch { /* 存不了就算了 */ }
+}
+
+function zkIdOf(mapName) {
+  if (!mapName.startsWith(ZK_STREET)) return null;
+  const hit = ZK_MAPS.find((m) => mapName.endsWith(" " + m[2]));
+  return hit ? hit[0] : null;
+}
+
+// 每格辨識結果都會呼叫：地圖名稱換了、而且指紋也跟進來時不一樣，才算真的換圖
+function zkFeed(out) {
+  const name = out.map_name || "", fp = out.map_id || "";
+  if (!name || !fp) return;
+  if (name !== zk.name) {
+    const prev = zk.name ? zkIdOf(zk.name) : null;
+    const moved = fp !== zk.enterFp;
+    zk.name = name;
+    zk.enterFp = fp;
+    if (moved && prev && prev !== ZK_HUB && !zk.done.has(prev)) zkSetDone(prev, true);
+    zk.here = zkIdOf(name);
+    if (zk.here) zk.view = null;
+    if (name.endsWith(" " + ZK_GATE) && zk.done.size) zkReset();
+  }
+  if (zk.here || name.endsWith(" " + ZK_GATE)) zk.areaAt = Date.now();
+}
+
+function zkSetDone(id, on) {
+  if (on) zk.done.add(id); else zk.done.delete(id);
+  zkSave();
+  zkSyncSoon();
+}
+
+function zkReset() {
+  zk.done.clear();
+  zkSave();
+  zkSyncSoon();
+}
+
+function zkTotals(done) {
+  let s = 0, k = 0;
+  for (const id of done) { const m = ZK_BY_ID.get(id); if (m) { s += m[3]; k += m[4]; } }
+  return { n: done.size ?? done.length, s, k };
+}
+
+function zkMates() {
+  return (zk.room?.members || []).filter((m) => !m.me);
+}
+
+const zkIcon = (name) => gqAsset(`zakum/${name}`);
+const zkEsc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+function zkChips() {
+  const mates = zkMates();
+  return `<div class="zk-chips">${ZK_MAPS.map(([id, short, full, s, k]) => {
+    const doneBy = mates.filter((m) => m.done.includes(id));
+    const cls = [zk.done.has(id) && "done", id === zk.here && "here", id === (zk.view ?? zk.here) && "view"].filter(Boolean).join(" ");
+    const tip = [full, s ? `回家卷軸秘笈 ${s}` : "", k ? `寶箱鑰匙 ${k}` : "",
+      doneBy.length ? `隊友打完：${doneBy.map((m) => m.name || m.code).join("、")}` : ""].filter(Boolean).join("\n");
+    return `<div class="zk-chip ${cls}" data-zk-view="${id}" title="${zkEsc(tip)}">
+      <input type="checkbox" data-zk-done="${id}"${zk.done.has(id) ? " checked" : ""} title="打完了">
+      <span>${short}</span>${s ? `<img src="${zkIcon("scroll.png")}" alt=""><small>${s}</small>` : ""}${k ? `<img src="${zkIcon("key.png")}" alt="">` : ""}
+      ${doneBy.length ? `<i class="zk-mates">${"✓".repeat(Math.min(doneBy.length, 3))}</i>` : ""}</div>`;
+  }).join("")}</div>`;
+}
+
+function zkTotalsHtml() {
+  const t = zkTotals(zk.done);
+  return `<div class="zk-totals">
+    <span title="打完的地圖">打完 <b>${t.n}</b>/${ZK_MAPS.length}</span>
+    <span title="打完的地圖加起來的回家卷軸秘笈"><img src="${zkIcon("scroll.png")}" alt="回家卷軸秘笈"><b>${t.s}</b>/${ZK_ALL[0]}</span>
+    <span title="打完的地圖加起來的寶箱鑰匙"><img src="${zkIcon("key.png")}" alt="寶箱鑰匙"><b>${t.k}</b>/${ZK_ALL[1]}</span>
+  </div>`;
+}
+
+function zkPic() {
+  const id = zk.view ?? zk.here;
+  if (!id) return '<div class="zk-pic"><p class="gq-note">不在第一階段的地圖裡（依地圖名稱判斷），可以點下面的區域看圖。</p></div>';
+  return `<div class="zk-pic"><img src="${zkIcon(`${id}.webp`)}" alt="${zkEsc(ZK_BY_ID.get(id)[2])}"></div>`;
+}
+
+function zkViewHead(mini) {
+  const id = zk.view ?? zk.here;
+  const m = id && ZK_BY_ID.get(id);
+  const title = m ? `${m[1] === "外區" ? "外區" : m[1] + " 區"}${id === zk.here ? "" : "（瀏覽中）"}` : "目前不在第一階段";
+  return `<div class="zk-head"><h3>${title}</h3>
+    ${m ? `<label class="zk-done-here" title="這張圖打完了"><input type="checkbox" data-zk-done="${id}"${zk.done.has(id) ? " checked" : ""}>打完了</label>` : ""}
+    ${zk.view && zk.view !== zk.here ? `<button class="secondary" data-zk-follow title="回到目前所在的地圖">回目前</button>` : ""}
+    ${mini ? "" : ""}</div>`;
+}
+
+function zkPartyHtml() {
+  if (!uploadOn) return '<p class="gq-note">沒有設定後端，不能組隊。</p>';
+  const room = zk.room;
+  const inParty = !!room?.party;
+  const rows = (room?.members || []).map((m) => {
+    const t = zkTotals(m.done);
+    const where = m.here || "—";
+    return `<tr class="${m.me ? "me" : ""}"><td><span class="${m.host ? "host" : ""}">${zkEsc(m.name || "代碼 " + m.code)}</span></td>
+      <td>${zkEsc(where)}</td><td class="num">${t.n}</td><td class="num">${t.s}</td><td class="num">${t.k}</td></tr>`;
+  });
+  return `<div class="zk-row"><span class="gq-note">我的房間代碼</span><span class="zk-code" title="給隊友輸入這組代碼，就會加進你的房間">${zk.code || "----"}</span></div>
+    <div class="zk-row">
+      <input id="zk-join-code" inputmode="numeric" maxlength="4" placeholder="代碼"${inParty ? " disabled" : ""} title="${inParty ? "組隊中，要先離開房間才能加入別人" : "輸入別人的房間代碼"}">
+      <button class="go" data-zk-join${inParty ? " disabled" : ""}>加入</button>
+      <button class="secondary" data-zk-leave${inParty ? "" : " disabled"} title="房主離開就是解散，大家各自回自己的房間">離開房間</button>
+    </div>
+    ${zk.err ? `<p class="zk-err">${zkEsc(zk.err)}</p>` : ""}
+    ${inParty ? `<table class="zk-mates"><thead><tr><th>隊員</th><th>位置</th><th class="num" title="打完的地圖">打完</th>
+      <th class="num" title="回家卷軸秘笈"><img src="${zkIcon("scroll.png")}" alt="卷軸" width="14"></th>
+      <th class="num" title="寶箱鑰匙"><img src="${zkIcon("key.png")}" alt="鑰匙" width="14"></th></tr></thead><tbody>${rows.join("")}</tbody></table>` : ""}`;
+}
+
+function zkResetButton() {
+  const armed = Date.now() - zk.resetArm < 3000;
+  return `<button class="secondary${armed ? " halt" : ""}" data-zk-reset title="清空自己的進度（出到通往殘暴炎魔之門也會自動清空）">${armed ? "再按一次清空" : "重置進度"}</button>`;
+}
+
+function renderZakum(force = false) {
+  const key = JSON.stringify([zk.here, zk.view, [...zk.done], zk.room, zk.err, zk.code, Date.now() - zk.resetArm < 3000, zk.on]);
+  const main = $("zk-main");
+  if (force || main.dataset.key !== key) {
+    main.dataset.key = key;
+    const m = zk.here && ZK_BY_ID.get(zk.here);
+    $("zk-where").textContent = m ? `目前在 ${m[1] === "外區" ? "外區" : m[1] + " 區"}` : "不在第一階段";
+    // 輸入到一半的代碼不要被重畫洗掉
+    const typed = $("zk-join-code")?.value || "";
+    const focused = document.activeElement?.id === "zk-join-code";
+    main.innerHTML = `<div class="gq-card">${zkViewHead(false)}${zkPic()}</div>
+      <div class="zk-side">
+        <div class="gq-card"><div class="zk-head"><h3>進度</h3>${zkResetButton()}</div>${zkTotalsHtml()}${zkChips()}</div>
+        <div class="gq-card"><h3>局外組隊</h3>${zkPartyHtml()}</div>
+      </div>`;
+    const input = $("zk-join-code");
+    if (input) { input.value = typed; if (focused) input.focus(); }
+  }
+  renderZakumMini(key, force);
+}
+
+function renderZakumMini(key, force) {
+  if (!miniWin || miniWin.closed) return;
+  const doc = miniWin.document;
+  const panel = doc.getElementById("m-zk");
+  if (!panel) return;
+  doc.body.classList.toggle("zk", zk.on);
+  const toggle = doc.getElementById("m-zk-toggle");
+  toggle.textContent = zk.on ? "經驗" : "炎魔";
+  toggle.title = zk.on ? "切回經驗與楓幣" : "切換到炎魔前置任務小工具";
+  if (!zk.on) return;
+  if (!force && panel.dataset.key === key) return;
+  panel.dataset.key = key;
+  const mates = zkMates();
+  const party = zk.room?.party
+    ? `房間 ${zk.room.room}：` + mates.map((m) => `${m.name || m.code} ${zkTotals(m.done).n}/${ZK_MAPS.length}${m.here ? "@" + m.here : ""}`).join("　")
+    : `房間代碼 ${zk.code || "----"}（組隊在主頁設定）`;
+  panel.innerHTML = `${zkViewHead(true)}${zkTotalsHtml()}${zkPic()}${zkChips()}<div class="zk-party-line" title="${zkEsc(party)}">${zkEsc(party)}</div>`;
+}
+
+function onZakumClick(e) {
+  const t = e.target;
+  if (t.matches?.("input[data-zk-done]")) {
+    zkSetDone(Number(t.dataset.zkDone), t.checked);
+    renderZakum(true);
+    return;
+  }
+  if (t.closest?.("input")) return;
+  const btn = t.closest("button, [data-zk-view]");
+  if (!btn || btn.disabled) return;
+  if (btn.hasAttribute("data-zk-view")) zk.view = Number(btn.dataset.zkView) === zk.here ? null : Number(btn.dataset.zkView);
+  else if (btn.hasAttribute("data-zk-follow")) zk.view = null;
+  else if (btn.hasAttribute("data-zk-reset")) {
+    if (Date.now() - zk.resetArm < 3000) { zk.resetArm = 0; zkReset(); }
+    else { zk.resetArm = Date.now(); setTimeout(() => renderZakum(), 3100); }
+  } else if (btn.hasAttribute("data-zk-join")) {
+    const code = (btn.ownerDocument.getElementById("zk-join-code")?.value || "").trim();
+    if (!/^[1-9]\d{3}$/.test(code)) zk.err = "房間代碼是 4 位數字";
+    else zkCall("/api/zakum/join", { code });
+  } else if (btn.hasAttribute("data-zk-leave")) zkCall("/api/zakum/leave", {});
+  renderZakum(true);
+}
+
+// ---- 跟後端同步
+async function zkCall(path, extra) {
+  const key = syncKey();
+  if (!uploadOn || !key) return;
+  try {
+    const res = await fetch(syncApi + path, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key, ...extra }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { zk.err = data.error || `後端回應 ${res.status}`; return; }
+    zk.err = "";
+    zk.room = data;
+    if (data.code && data.code !== zk.code) { zk.code = data.code; zkSave(); }
+    if (path !== "/api/zakum/sync") zkSyncSoon();
+  } catch {
+    zk.err = "連不到後端，稍後會再試";
+  } finally {
+    renderZakum();
+  }
+}
+
+function zkSync() {
+  const who = $("id-char").textContent.trim();
+  const here = zk.here ? ZK_BY_ID.get(zk.here)[1] : zk.name.endsWith(" " + ZK_GATE) ? ZK_GATE : "";
+  return zkCall("/api/zakum/sync", { code: zk.code || undefined, name: who === "--" ? "" : who, here, done: [...zk.done] });
+}
+
+function zkSchedule() {
+  clearTimeout(zk.timer);
+  const busy = zk.room?.party || Date.now() - zk.areaAt < ZK_AREA_MS;
+  zk.timer = setTimeout(async () => { await zkSync(); zkSchedule(); }, busy ? ZK_FAST_MS : ZK_SLOW_MS);
+}
+
+// 進度變了、加入或離開後，半秒內同步一次，不用等下一輪
+function zkSyncSoon() {
+  clearTimeout(zk.timer);
+  zk.timer = setTimeout(async () => { await zkSync(); zkSchedule(); }, 500);
+}
+
+$("zk-main").addEventListener("click", onZakumClick);
+$("zk-main").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.id === "zk-join-code") $("zk-main").querySelector("[data-zk-join]")?.click();
+});
+rememberFold("zakum", "mapleexp.zakumOpen");
+renderZakum(true);
+if (uploadOn) zkSyncSoon();
 
 // ---------------------------------------------------------------- 怪物圖鑑
 // monsterbook.json 是客戶端資料的快照（scripts/export_monsterbook.py）：每隻怪的數值、圖鑑卡上的

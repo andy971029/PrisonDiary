@@ -1794,6 +1794,128 @@ class EventFeed:
             sleep(EVENT_TICK)
 
 
+ZAKUM_MAPS = frozenset([280010000, 280010010, 280010011, 280010020, 280010030, 280010031, 280010040, 280010041,
+                        280010050, 280010060, 280010070, 280010071, 280010080, 280010081, 280010090, 280010091,
+                        280010100, 280010101, 280010110, 280010120, 280010130, 280010140, 280010150,
+                        280011000, 280011001, 280011002, 280011003, 280011004, 280011005, 280011006])
+ZAKUM_CODE = re.compile(r"[1-9][0-9]{3}\Z")
+ZAKUM_TTL = 15 * 60.0             # 多久沒同步就當作離線，從房間拿掉、代碼可以給別人
+ZAKUM_ROOM_MAX = 6                # 一間最多幾個人（遊戲裡的組隊上限）
+ZAKUM_MAX_PLAYERS = 5000
+
+
+class ZakumRooms:
+    """炎魔前置任務第一階段的局外組隊：每個瀏覽器一組 4 位數代碼，可以加進別人的房間，同房的人共享進度。
+
+    只放在記憶體：後端重開就全部清空，網頁下次同步時會要回原本的代碼（沒被別人拿走的話）。
+    一個人的 room 就是他所在房間的代碼；沒加入別人時 room 等於自己的代碼。
+    """
+
+    def __init__(self, ttl: float = ZAKUM_TTL) -> None:
+        self.ttl = ttl
+        self._lock = threading.Lock()
+        self._players: dict[str, dict] = {}     # owner → {code, room, name, here, done, seen}
+        self._codes: dict[str, str] = {}        # code → owner
+
+    # ---- 內部（呼叫前要拿著鎖）
+    def _purge(self, now: float) -> None:
+        gone = [o for o, p in self._players.items() if now - p["seen"] > self.ttl]
+        for owner in gone:
+            code = self._players.pop(owner)["code"]
+            self._codes.pop(code, None)
+        if gone:
+            for p in self._players.values():
+                # 房主離線了：留下的人還是同一間（代碼照舊），房主回來就接著用；代碼被別人拿走前都算數
+                if p["room"] != p["code"] and p["room"] not in self._codes:
+                    p["room"] = p["code"]
+
+    def _player(self, owner: str, want: str | None, now: float) -> dict:
+        p = self._players.get(owner)
+        if p is None:
+            if len(self._players) >= ZAKUM_MAX_PLAYERS:
+                raise Full("組隊的人太多了，稍後再試")
+            if want and ZAKUM_CODE.match(want) and want not in self._codes:
+                code = want
+            else:
+                code = None
+                for _ in range(200):
+                    pick = str(secrets.randbelow(9000) + 1000)
+                    if pick not in self._codes:
+                        code = pick
+                        break
+                if code is None:
+                    raise Full("房間代碼用完了，稍後再試")
+            p = {"code": code, "room": code, "name": "", "here": "", "done": [], "seen": now}
+            self._players[owner] = p
+            self._codes[code] = owner
+        p["seen"] = now
+        return p
+
+    def _members(self, room: str) -> list[tuple[str, dict]]:
+        return [(o, p) for o, p in self._players.items() if p["room"] == room]
+
+    def _view(self, owner: str, now: float) -> dict:
+        me = self._players[owner]
+        room = me["room"]
+        members = sorted(self._members(room), key=lambda op: (op[1]["code"] != room, op[1]["code"]))
+        return {
+            "code": me["code"], "room": room, "party": len(members) > 1,
+            "members": [{"code": p["code"], "name": p["name"], "here": p["here"], "done": p["done"],
+                         "me": o == owner, "host": p["code"] == room, "age": round(now - p["seen"])}
+                        for o, p in members],
+        }
+
+    # ---- 對外
+    def sync(self, owner: str, data: dict, now: float | None = None) -> dict:
+        now = time.monotonic() if now is None else now
+        name = _text(data, "name", 24)
+        here = _text(data, "here", 40)
+        done = data.get("done", [])
+        if not isinstance(done, list) or len(done) > len(ZAKUM_MAPS) or not all(
+                isinstance(m, int) and not isinstance(m, bool) and m in ZAKUM_MAPS for m in done):
+            raise Invalid("done 要是第一階段地圖 ID 的陣列")
+        want = data.get("code")
+        with self._lock:
+            self._purge(now)
+            p = self._player(owner, want if isinstance(want, str) else None, now)
+            p.update(name=name, here=here, done=sorted(set(done)))
+            return self._view(owner, now)
+
+    def join(self, owner: str, code: object, now: float | None = None) -> dict:
+        now = time.monotonic() if now is None else now
+        if not isinstance(code, str) or not ZAKUM_CODE.match(code):
+            raise Invalid("房間代碼是 4 位數字")
+        with self._lock:
+            self._purge(now)
+            me = self._player(owner, None, now)
+            if code == me["code"]:
+                raise Invalid("這是你自己的房間代碼")
+            # 已經在隊伍裡（加入了別人，或有人加進自己的房間）就要先離開
+            if me["room"] != me["code"] or len(self._members(me["code"])) > 1:
+                raise Taken("已經在隊伍裡了，要先離開房間才能加入別人")
+            host = self._codes.get(code)
+            if host is None:
+                raise LookupError("沒有這個房間代碼（對方要開著網頁）")
+            room = self._players[host]["room"]   # 對方加入了別人：跟著進那一間
+            if len(self._members(room)) >= ZAKUM_ROOM_MAX:
+                raise Taken(f"房間已經滿了（最多 {ZAKUM_ROOM_MAX} 人）")
+            me["room"] = room
+            return self._view(owner, now)
+
+    def leave(self, owner: str, now: float | None = None) -> dict:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self._purge(now)
+            me = self._player(owner, None, now)
+            if me["room"] == me["code"]:
+                # 房主離開＝解散：加進來的人都回自己的房間
+                for _, p in self._members(me["code"]):
+                    p["room"] = p["code"]
+            else:
+                me["room"] = me["code"]
+            return self._view(owner, now)
+
+
 class RateLimiter:
     """每個 IP 每分鐘最多幾個請求（固定視窗）。只放在記憶體，重開就歸零。"""
 
@@ -2379,6 +2501,7 @@ class Handler(BaseHTTPRequestHandler):
     limiter: RateLimiter
     admin: AdminSessions
     events: EventFeed
+    zakum: ZakumRooms
     discord = staticmethod(discord_webhook)     # 測試換成假的
 
     # ------------------------------------------------------------ 回應
@@ -2527,7 +2650,8 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/api/records", "/api/records/delete", "/api/records/rename", "/api/key/merge",
                         "/api/looks", "/api/looks/mine",
                         "/api/glyphs", "/api/snapshots", "/api/reports", "/api/reports/mine",
-                        "/api/reports/thread", "/api/reports/reply", "/api/reports/file"):
+                        "/api/reports/thread", "/api/reports/reply", "/api/reports/file",
+                        "/api/zakum/sync", "/api/zakum/join", "/api/zakum/leave"):
             self._drain(MAX_BODY)
             self._error(404, "沒有這個路徑")
             return
@@ -2559,6 +2683,9 @@ class Handler(BaseHTTPRequestHandler):
         if owner is None and (data.get("key") is not None
                               or path not in ("/api/records", "/api/glyphs", "/api/snapshots", "/api/reports")):
             self._error(400, "key 沒給或格式不對")
+            return
+        if path.startswith("/api/zakum/"):
+            self._zakum(path, data, owner)
             return
         if path == "/api/records":
             records = data.get("records")
@@ -2860,6 +2987,29 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._json(200, {"message": message or None})
 
+    def _zakum(self, path: str, data: dict, owner: str) -> None:
+        """炎魔前置任務的局外組隊：同步自己的進度、加入別人的房間、離開房間；都回傳房間現況。"""
+        try:
+            if path == "/api/zakum/sync":
+                view = self.zakum.sync(owner, data)
+            elif path == "/api/zakum/join":
+                view = self.zakum.join(owner, data.get("code"))
+            else:
+                view = self.zakum.leave(owner)
+        except Invalid as err:
+            self._error(400, str(err))
+            return
+        except LookupError as err:
+            self._error(404, str(err.args[0]))
+            return
+        except Taken as err:
+            self._error(409, str(err))
+            return
+        except Full as err:
+            self._error(503, str(err))
+            return
+        self._json(200, view)
+
     def _admin_notice(self, match: re.Match, raw: bytes) -> None:
         if not self.admin.valid(self._admin_token()):
             self._error(401, "要先登入")
@@ -2906,9 +3056,11 @@ class Server(ThreadingHTTPServer):
 
 
 def make_server(host: str, port: int, store: Store, limiter: RateLimiter | None = None,
-                admin: AdminSessions | None = None, events: EventFeed | None = None) -> Server:
+                admin: AdminSessions | None = None, events: EventFeed | None = None,
+                zakum: ZakumRooms | None = None) -> Server:
     handler = type("BoundHandler", (Handler,), {"store": store, "limiter": limiter or RateLimiter(),
-                                                "admin": admin or AdminSessions(), "events": events or EventFeed()})
+                                                "admin": admin or AdminSessions(), "events": events or EventFeed(),
+                                                "zakum": zakum or ZakumRooms()})
     return Server((host, port), handler)
 
 
