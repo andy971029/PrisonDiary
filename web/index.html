@@ -1371,7 +1371,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.2</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.3</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1453,14 +1453,14 @@
       <div class="note" id="meso-note"></div>
     </section>
   </div>
-  <details id="goddess" open>
+  <details id="goddess">
     <summary class="sec-head">
       <h2>女神組隊任務<span class="h2-note">（雅典娜禁地）</span></h2>
       <span class="sec-sub" id="gq-where" title="依地圖名稱判斷目前在哪一關">--</span>
     </summary>
     <div class="gq-grid" id="gq-grid"></div>
   </details>
-  <details id="zakum" open>
+  <details id="zakum">
     <summary class="sec-head">
       <h2>炎魔前置任務<span class="h2-note">（第一階段・阿杜比斯的任務Ⅰ）</span></h2>
       <span class="sec-sub" id="zk-where" title="依地圖名稱判斷目前在哪一區">--</span>
@@ -1901,6 +1901,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.67.3", "date": "2026-12-23", "notes": ["「女神組隊任務」和「炎魔前置任務」兩塊改成預設收起來，展開過的會記住。", "炎魔組隊只有在那一塊展開著、或小浮窗切到炎魔時才每 5 秒同步一次，其他時候一分鐘一次。"]},
   {"v": "0.67.2", "date": "2026-12-23", "notes": ["炎魔組隊：有人加入或離開你的房間時，會跳出一行提醒並響一聲，房主解散時隊員也會收到。", "炎魔小工具展開著（或小浮窗切在炎魔）時改成每 5 秒同步一次，在村莊等隊友加入不用再等上一分鐘。"]},
   {"v": "0.67.1", "date": "2026-12-22", "notes": ["介面被放大的畫面讀神聖祈禱倒數時，有時會把 41 秒這類數字讀成 11 秒，修好了。也因為這樣，上兩版的網站其實到這一版才真的更新上去。"]},
   {"v": "0.67.0", "date": "2026-12-22", "notes": ["新增「炎魔前置任務」第一階段小工具：依所在的區域顯示標好的小地圖，紅框是回家卷軸秘笈、黃框是寶箱鑰匙、藍框是打了會傳回外區的寶箱。", "會幫你記哪些區域打完了：離開一張圖就記成打完（外區要自己勾），也可以手動勾；打完的區域合計拿到幾張卷軸、幾把鑰匙。出到通往殘暴炎魔之門會自動清空，也可以按「重置進度」。", "可以局外組隊：每個人有一組 4 位數的房間代碼，輸入隊友的代碼就加進同一間，互相看得到在哪一區、打完了哪些。小浮窗也有「炎魔」鈕可以切過去。"]},
@@ -3644,7 +3645,12 @@ window.addEventListener("online", syncGlyphs);
 // 可以收合的區塊預設打開，使用者收起來或打開後記在瀏覽器裡，下次照上次的樣子。
 function rememberFold(id, key, onOpen) {
   const box = $(id);
-  try { if (localStorage.getItem(key) === "0") box.open = false; } catch { /* 讀不到就維持打開 */ }
+  // 記過就照記的開或關，沒記過就照 HTML 上預設的（有 open 屬性的才預設展開）
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved === "0") box.open = false;
+    else if (saved === "1") box.open = true;
+  } catch { /* 讀不到就照預設 */ }
   box.addEventListener("toggle", () => {
     try { localStorage.setItem(key, box.open ? "1" : "0"); } catch { /* 存不了就算了 */ }
     if (box.open && onOpen) onOpen();
@@ -4281,11 +4287,10 @@ const ZK_MAPS = [
 const ZK_BY_ID = new Map(ZK_MAPS.map((m) => [m[0], m]));
 const ZK_ALL = ZK_MAPS.reduce((a, m) => [a[0] + m[3], a[1] + m[4]], [0, 0]);
 const ZK_STORE = "mapleexp.zakum.v1";
-const ZK_FAST_MS = 5000;        // 組隊中、人在第一階段裡、或正看著這個小工具：5 秒同步一次
+const ZK_FAST_MS = 5000;        // 主頁這一塊展開著、或小浮窗切在炎魔時：5 秒同步一次
 const ZK_SLOW_MS = 60000;       // 其他時候一分鐘一次（拿代碼、讓隊友知道還在線上）
 const ZK_NOTICE_MS = 20000;     // 有人加入、離開的提醒留多久
 const ZK_NOTICE_SOUND = "two-tone";
-const ZK_AREA_MS = 10 * 60000;  // 離開第一階段的地圖多久內還算「在打」
 const zk = {
   on: false,            // 小浮窗切到炎魔小工具
   done: new Set(),      // 自己打完的地圖
@@ -4294,7 +4299,6 @@ const zk = {
   here: null,           // 目前所在的地圖 ID（不在第一階段就 null）
   name: "",             // 上一次確認的地圖名稱
   enterFp: "",          // 進到這個名稱時的地圖指紋：名稱變了但指紋沒變，是名稱重讀，不是換圖
-  areaAt: 0,            // 最後一次在第一階段（或門口）的時間
   room: null,           // 後端回的房間現況
   err: "",
   timer: null,
@@ -4334,7 +4338,6 @@ function zkFeed(out) {
     if (zk.here) zk.view = null;
     if (name.endsWith(" " + ZK_GATE) && zk.done.size) zkReset();
   }
-  if (zk.here || name.endsWith(" " + ZK_GATE)) zk.areaAt = Date.now();
 }
 
 function zkSetDone(id, on) {
@@ -4549,10 +4552,9 @@ function zkSync() {
 
 function zkSchedule() {
   clearTimeout(zk.timer);
-  // 主頁那塊展開著（而且分頁看得到）、或小浮窗切在炎魔時也算，房主等人加入時才不會等上一分鐘
+  // 只有主頁那塊展開著（而且分頁看得到）、或小浮窗切在炎魔時才 5 秒一次；收起來就一分鐘一次
   const watching = zk.on || ($("zakum").open && document.visibilityState === "visible");
-  const busy = zk.room?.party || watching || Date.now() - zk.areaAt < ZK_AREA_MS;
-  zk.timer = setTimeout(async () => { await zkSync(); zkSchedule(); }, busy ? ZK_FAST_MS : ZK_SLOW_MS);
+  zk.timer = setTimeout(async () => { await zkSync(); zkSchedule(); }, watching ? ZK_FAST_MS : ZK_SLOW_MS);
 }
 
 // 進度變了、加入或離開後，半秒內同步一次，不用等下一輪
