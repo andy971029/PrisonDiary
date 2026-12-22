@@ -174,6 +174,22 @@ def locate_level_zone(
     return best
 
 
+def cut_level_zone(frame: np.ndarray, rect: tuple[int, int, int, int]) -> LevelZone | None:
+    """在 ``rect``（橘色方塊）裡切出白色數字，不檢查字形大小。
+
+    介面放大時（``vision/uiscale.py``）方塊在縮小的畫面上找（``locate_level_zone``），數字回到原尺寸的
+    畫面上切：縮小時一像素粗的筆畫會被縮壞。原尺寸的字形比原生的大，所以大小不檢查，只看有一到三個字。
+    """
+    left, top, right, bottom = rect
+    box = frame[top:bottom, left:right]
+    if box.shape[0] < 2 or box.shape[1] < 2:
+        return None
+    glyphs = segment(binarize(box, threshold=200, invert=False), min_ink=4, split_wide=False)
+    if not 1 <= len(glyphs) <= 3:
+        return None
+    return LevelZone(rect=rect, digits=[g.mask for g in glyphs], image=np.ascontiguousarray(box))
+
+
 def _looks_like_digits(glyphs: list[np.ndarray]) -> bool:
     """切出來的東西像不像「一行等級數字」。"""
     if not glyphs or len(glyphs) > 3:

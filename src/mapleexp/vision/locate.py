@@ -81,6 +81,21 @@ EXP_LABEL_REACH = 90
 BRACKET_MIN_COLUMN_PIXELS = 4
 BRACKET_REACH = 8
 
+# 介面放大時（``templates`` 是 ``uiscale.ScaledTemplates``），錨點用均勻放大的字形去找，
+# 跟畫面上各自放大的字不會一模一樣，門檻放寬；找到的位置照樣要整串讀得出來才算數。
+ANCHOR_MIN_IOU_SCALED = 0.55
+EXP_LABEL_MIN_IOU_SCALED = 0.6
+
+
+def _scale_of(templates) -> float:
+    """字形的放大倍率；一般的 ``TemplateSet`` 是 1。"""
+    return float(getattr(templates, "scale", 1.0))
+
+
+def _px(value: float, scale: float) -> int:
+    """原生畫面上的像素量換成這張畫面上的。"""
+    return int(round(value * scale)) if scale != 1.0 else int(value)
+
 
 @dataclass
 class LocateResult:
@@ -117,13 +132,20 @@ def locate_exp_field(
     anchor_masks = templates.masks_for("%")
     if not anchor_masks:
         return None
+    scale = _scale_of(templates)
+    anchor_iou = ANCHOR_MIN_IOU if scale == 1.0 else ANCHOR_MIN_IOU_SCALED
+    if near is None:
+        # 介面放大時，量倍率那一步已經知道狀態列在哪，只在那裡面找：全畫面下方用幾十個
+        # 放大版本的「%」掃一遍太慢。
+        near = getattr(templates, "region", None)
 
     if near is None:
         band_top, band_left = int(height * (1.0 - SEARCH_BAND_RATIO)), 0
         band = client_bgra[band_top:, :]
     else:
-        band_top, band_left = max(0, near[1] - NEAR_PAD_Y), max(0, near[0] - NEAR_PAD_X)
-        band = client_bgra[band_top : min(height, near[3] + NEAR_PAD_Y), band_left : min(width, near[2] + NEAR_PAD_X)]
+        pad_x, pad_y = _px(NEAR_PAD_X, scale), _px(NEAR_PAD_Y, scale)
+        band_top, band_left = max(0, near[1] - pad_y), max(0, near[0] - pad_x)
+        band = client_bgra[band_top : min(height, near[3] + pad_y), band_left : min(width, near[2] + pad_x)]
         if band.shape[0] < 8 or band.shape[1] < 16:
             return None
 
@@ -137,7 +159,7 @@ def locate_exp_field(
     for threshold, invert in attempts:
         mask = binarize(band, threshold=threshold, invert=invert)
         for anchor_mask in anchor_masks:
-            for anchor_y, anchor_x in _find_anchors(mask, anchor_mask):
+            for anchor_y, anchor_x in _find_anchors(mask, anchor_mask, min_iou=anchor_iou):
                 found = _read_around_anchor(
                     mask,
                     templates,
@@ -165,18 +187,22 @@ def locate_exp_field(
 def closing_bracket_columns(
     client_bgra: np.ndarray,
     rect: tuple[int, int, int, int],
-    left_reach: int = BRACKET_REACH,
+    left_reach: int | None = None,
+    scale: float = 1.0,
 ) -> list[int]:
     """欄位右緣附近、屬於綠色 ``]`` 的畫面 x 座標；空串列代表看不到它。
 
     ``]`` 是欄位裡最後一個字元，它被擋住就表示後面的資料可能不完整（連帶百分比也
     可能讀成別的數字），呼叫端可以拿來判斷這一格該不該信。``left_reach`` 是從右緣
-    往左找多遠：數字變短（升級後經驗歸零）時 ``]`` 會整個往左移。
+    往左找多遠：數字變短（升級後經驗歸零）時 ``]`` 會整個往左移。``scale`` 是介面的
+    放大倍率（``uiscale``），預設的距離與「一欄至少幾個綠色像素」都照它放大。
     """
     left, top, right, bottom = rect
     height, width = client_bgra.shape[:2]
+    if left_reach is None:
+        left_reach = _px(BRACKET_REACH, scale)
     x0 = max(0, right - left_reach)
-    x1 = min(width, right + BRACKET_REACH)
+    x1 = min(width, right + _px(BRACKET_REACH, scale))
     rows = client_bgra[max(0, top - 1) : min(height, bottom + 1), x0:x1].astype(np.int16)
     if rows.size == 0:
         return []
@@ -184,11 +210,20 @@ def closing_bracket_columns(
     # 螢幕分享的畫面經過視訊壓縮，綠色會變淡（實測 G−R 只剩約 50 甚至更低，原圖 G−B 有 150），
     # 所以紅色差距放寬、藍色差距守住；灰白文字三色幾乎相等，不會誤判。
     is_green = (green - red >= 25) & (green - blue >= 40)
-    return [x0 + int(i) for i in np.nonzero(is_green.sum(axis=0) >= BRACKET_MIN_COLUMN_PIXELS)[0]]
+    need = _px(BRACKET_MIN_COLUMN_PIXELS, scale)
+    return [x0 + int(i) for i in np.nonzero(is_green.sum(axis=0) >= need)[0]]
 
 
 def _label_mask() -> np.ndarray:
     return np.array([[c == "#" for c in row] for row in EXP_LABEL], dtype=bool)
+
+
+def _label_masks(scale: float) -> list[np.ndarray]:
+    if scale == 1.0:
+        return [_label_mask()]
+    from .uiscale import anchor_variants
+
+    return anchor_variants(_label_mask(), scale)
 
 
 def refine_with_label(
@@ -205,30 +240,36 @@ def refine_with_label(
     """
     left, top, right, bottom = found.rect
     height, width = client_bgra.shape[:2]
+    scale = _scale_of(templates)
 
     # 右邊界：綠色括號。只在 ``%`` 右邊一點點的範圍找，才不會抓到別的綠色東西（血條等）。
-    columns = closing_bracket_columns(client_bgra, found.rect)
+    columns = closing_bracket_columns(client_bgra, found.rect, scale=scale)
     if not columns:
         return found
-    new_right = min(width, max(columns) + 1 + PADDING_X)
+    new_right = min(width, max(columns) + 1 + _px(PADDING_X, scale))
 
-    # 左邊界：EXP 字樣。
-    label = _label_mask()
-    lh, lw = label.shape
-    sx0 = max(0, left - EXP_LABEL_REACH)
-    sx1 = min(width, left + 4 + lw)
-    sy0 = max(0, top - 4)
-    sy1 = min(height, bottom + 4)
+    # 左邊界：EXP 字樣。放大時用幾個均勻放大的版本，取最像的那個位置。
+    labels = _label_masks(scale)
+    lh = max(label.shape[0] for label in labels)
+    lw = max(label.shape[1] for label in labels)
+    sx0 = max(0, left - _px(EXP_LABEL_REACH, scale))
+    sx1 = min(width, left + _px(4, scale) + lw)
+    sy0 = max(0, top - _px(4, scale))
+    sy1 = min(height, bottom + _px(4, scale))
     band = client_bgra[sy0:sy1, sx0:sx1]
     if band.shape[0] < lh or band.shape[1] < lw:
         return found
     mask = binarize(band, threshold=found.threshold, invert=found.invert)
-    hits = _find_anchors(mask, label, min_iou=EXP_LABEL_MIN_IOU)
-    if not hits:
+    min_iou = EXP_LABEL_MIN_IOU if scale == 1.0 else EXP_LABEL_MIN_IOU_SCALED
+    label_right = None
+    for label in labels:
+        hits = _find_anchors(mask, label, min_iou=min_iou)
+        if hits:
+            right_edge = sx0 + hits[0][1] + label.shape[1]
+            label_right = right_edge if label_right is None else min(label_right, right_edge)
+    if label_right is None:
         return found
-    hit_y, hit_x = hits[0]
-    label_right = sx0 + hit_x + lw
-    if label_right > left + 2:
+    if label_right > left + _px(2, scale):
         return found        # 字樣跑到數字裡面去了，不是我們要的那個
 
     new_left = label_right + 1
@@ -316,10 +357,11 @@ def _read_around_anchor(
     anchor: str,
     band_left: int = 0,
 ) -> LocateResult | None:
-    top = max(0, anchor_y - ROW_MARGIN)
-    bottom = min(mask.shape[0], anchor_y + anchor_height + ROW_MARGIN)
-    left = max(0, anchor_x - LEFT_REACH)
-    right = min(mask.shape[1], anchor_x + anchor_width + RIGHT_REACH)
+    scale = _scale_of(templates)
+    top = max(0, anchor_y - _px(ROW_MARGIN, scale))
+    bottom = min(mask.shape[0], anchor_y + anchor_height + _px(ROW_MARGIN, scale))
+    left = max(0, anchor_x - _px(LEFT_REACH, scale))
+    right = min(mask.shape[1], anchor_x + anchor_width + _px(RIGHT_REACH, scale))
 
     strip = mask[top:bottom, left:right]
     glyphs = segment(strip, expected_width=templates.median_width())
@@ -330,7 +372,7 @@ def _read_around_anchor(
 
     # 欄位之間的空隙比字元之間大得多。把「哪些字元前面有大空隙」算出來，
     # 往左吃數字時才不會跨過空隙把隔壁 MP 的數字也吃進來。
-    max_gap = max(3.0, (templates.median_width() or 5.0) * 1.2)
+    max_gap = max(3.0 * scale, (templates.median_width() or 5.0 * scale) * 1.2)
     breaks = {
         index
         for index in range(1, len(glyphs))
@@ -347,13 +389,14 @@ def _read_around_anchor(
         return None
 
     chosen = glyphs[start:end]
+    pad_x, pad_y = _px(PADDING_X, scale), _px(PADDING_Y, scale)
     rect = (
-        max(0, band_left + left + min(g.left for g in chosen) - PADDING_X),
-        max(0, band_top + top + min(g.top for g in chosen) - PADDING_Y),
-        min(width, band_left + left + max(g.right for g in chosen) + PADDING_X),
-        min(height, band_top + top + max(g.bottom for g in chosen) + PADDING_Y),
+        max(0, band_left + left + min(g.left for g in chosen) - pad_x),
+        max(0, band_top + top + min(g.top for g in chosen) - pad_y),
+        min(width, band_left + left + max(g.right for g in chosen) + pad_x),
+        min(height, band_top + top + max(g.bottom for g in chosen) + pad_y),
     )
-    if rect[2] - rect[0] < 8 or rect[3] - rect[1] < 5:
+    if rect[2] - rect[0] < _px(8, scale) or rect[3] - rect[1] < _px(5, scale):
         return None
 
     return LocateResult(

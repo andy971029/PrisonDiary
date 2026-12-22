@@ -30,6 +30,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..core.prayer import BLANK, MINUTES, SECONDS, UNREADABLE
+from . import uiscale
 from .preprocess import to_luma
 # 只在畫面最上面這麼多列、右邊這個比例的寬度裡找（buff 一定在第一排、從右邊排起）。
 SEARCH_ROWS = 48
@@ -269,6 +270,8 @@ class TimerRead:
     score: float            # 最像的那個答案有多像（-1～1）
     margin: float           # 比同位數裡第二像的高多少
     yellow: bool            # 數字區有沒有黃色
+    # 介面放大時，兩個字各自用了哪個取樣起點（相對於圖示的起點）；下一格先拿它來試。
+    phases: tuple | None = None
 
 
 def digit_alpha(value: int) -> np.ndarray:
@@ -355,11 +358,115 @@ def answer_scores(luma: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return flat.max(axis=1), flat.argmax(axis=1) % len(SHIFTS)
 
 
-def read_timer(frame: np.ndarray, icon: tuple[int, int]) -> TimerRead | None:
-    """讀圖示左下角的數字。``frame`` 是 BGRA／BGR，``icon`` 是圖示左上角。範圍超出畫面回傳 None。"""
+def read_timer(frame: np.ndarray, icon: tuple[float, float], scale: float = 1.0,
+               hint: tuple | None = None) -> TimerRead | None:
+    """讀圖示左下角的數字。``frame`` 是 BGRA／BGR，``icon`` 是圖示左上角。範圍超出畫面回傳 None。
+
+    ``scale`` 是遊戲介面的放大倍率（``vision/uiscale.py``）：``frame`` 是原尺寸的畫面、``icon`` 是
+    :func:`locate_scaled` 在原尺寸畫面上找到的起點（可以有小數），見 :func:`_read_scaled`；
+    ``hint`` 是上一格讀到的 ``TimerRead.phases``。
+    """
+    if abs(scale - 1.0) > 1e-6:
+        return _read_scaled(frame, icon, scale, hint)
     pixels = _zone(frame, icon)
     if pixels is None:
         return None
+    return _classify(pixels)
+
+
+# --------------------------------------------------------------------------- #
+# 介面放大（vision/uiscale.py）
+# --------------------------------------------------------------------------- #
+# 介面放大成非整數倍時，圖示與數字在原尺寸的畫面上是各自放大的。辨識還是用原生那一套：
+# 原生的第 c 欄取原尺寸畫面上第 ⌊起點 + c·倍率⌋ 欄（列也一樣），取樣回原生大小再比。
+# 起點不對，一像素粗的筆畫就會被取到兩次或漏掉，「37」會變得像「27」，所以起點要先找準。
+
+# 圖示的起點：從大概的位置（原生畫面上找到的位置乘上倍率）前後各試這麼多個原尺寸像素。
+SCALED_ICON_REACH = 2.0
+# 數字是另外畫上去的、每個字各自對齊，起點跟圖示的不一定一樣：前後各再試「半個放大後的像素」多一點。
+SCALED_DIGIT_REACH = 0.5        # 再加上 倍率 / 2
+# 上一格的取樣起點拿來讀，這麼像就直接用（數字的位置沒變，起點也不會變），不用全部重試。
+SCALED_HINT_SCORE = 0.9
+# 第二個字從這一欄（相對於圖示左上角的原生欄）開始。
+SECOND_DIGIT_COL = DIGIT_LEFT + DIGIT_ADVANCE
+
+
+def icon_score(pixels: np.ndarray) -> float:
+    """一塊原生大小（``ICON_H`` x ``ICON_W``）的像素有多像祈禱圖示。"""
+    return float(score_map(to_luma(pixels.astype(np.uint8)))[0, 0])
+
+
+def locate_scaled(frame: np.ndarray, approx: tuple[float, float], scale: float) -> tuple[float, float, float] | None:
+    """原尺寸畫面上，祈禱圖示的起點 (left, top, 分數)，可以有小數；圖示不在那裡回傳 None。
+
+    ``approx`` 是大概的左上角（縮小的畫面上找到的位置乘上倍率），見 ``uiscale.lock``。
+    """
+    found = uiscale.lock(frame, scale, approx, ICON_H, ICON_W, icon_score, SCALED_ICON_REACH)
+    if found is None or found[2] < MATCH_MIN_SCORE:
+        return None
+    return found
+
+
+def _read_scaled(frame: np.ndarray, icon: tuple[float, float], scale: float,
+                 hint: tuple | None = None) -> TimerRead | None:
+    """介面放大時讀數字。``icon`` 是 :func:`locate_scaled` 找到的起點。
+
+    每個字各自放大、各自對齊：先在圖示起點附近試每一種起點，挑任何答案最像的那個
+    （第一個字取樣對了）；再固定第一個字的起點，替第二個字挑讓「兩位數答案」最像的起點。
+    一位數時第二個字那幾欄是空的，怎麼取樣都一樣。
+    """
+    rows = np.arange(ZONE_TOP - 1, ZONE_BOTTOM + 1)
+    cols = np.arange(ZONE_LEFT - 1, ZONE_RIGHT + 1)
+    second = cols >= SECOND_DIGIT_COL
+    left0, top0 = icon
+
+    def sample(first, other):
+        top = np.where(second[None, :], top0 + other[0], top0 + first[0]).astype(np.float64)
+        left = np.where(second, left0 + other[1], left0 + first[1]).astype(np.float64)
+        return uiscale.sample(frame, scale, rows, cols, top, left[None, :])
+
+    if hint is not None:
+        pixels = sample(*hint)
+        if pixels is not None:
+            read = _classify(pixels)
+            if read.score >= SCALED_HINT_SCORE and read.kind in (SECONDS, MINUTES):
+                return _with_phases(read, hint)
+    reach = SCALED_DIGIT_REACH + scale / 2
+
+    def search(score_of) -> tuple[float, float]:
+        """先每半個像素試一次，再在最好的那個附近每四分之一個像素補試。"""
+        coarse = uiscale.steps(reach, 2 * uiscale.PHASE_STEP)
+        best, best_score = None, -np.inf
+        for phase in [(dy, dx) for dy in coarse for dx in coarse]:
+            score = score_of(phase)
+            if score > best_score:
+                best, best_score = phase, score
+        step = uiscale.PHASE_STEP
+        for dy in (-step, 0.0, step):
+            for dx in (-step, 0.0, step):
+                phase = (best[0] + dy, best[1] + dx)
+                if (dy or dx) and (score := score_of(phase)) > best_score:
+                    best, best_score = phase, score
+        return best
+
+    if sample((0.0, 0.0), (0.0, 0.0)) is None or sample((-reach - 1, -reach - 1), (reach + 1, reach + 1)) is None:
+        return None
+    lead = search(lambda phase: float(_scores_of(sample(phase, phase)).max()))
+    tail = search(lambda phase: float(_scores_of(sample(lead, phase))[10:].max()))
+    return _with_phases(_classify(sample(lead, tail)), (lead, tail))
+
+
+def _with_phases(read: TimerRead, phases: tuple) -> TimerRead:
+    return TimerRead(read.kind, read.value, read.score, read.margin, read.yellow, phases)
+
+
+def _scores_of(pixels: np.ndarray) -> np.ndarray:
+    luma = 0.114 * pixels[..., 0] + 0.587 * pixels[..., 1] + 0.299 * pixels[..., 2]
+    return answer_scores(luma)[0]
+
+
+def _classify(pixels: np.ndarray) -> TimerRead:
+    """比對範圍外加一圈的像素（BGR、浮點數）→ 讀到什麼。"""
     blue, green, red = pixels[..., 0], pixels[..., 1], pixels[..., 2]
     luma = 0.114 * blue + 0.587 * green + 0.299 * red
     yellowness = (red + green) / 2 - blue

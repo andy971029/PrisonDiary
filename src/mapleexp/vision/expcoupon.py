@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import prayer
+from . import prayer, uiscale
 from .preprocess import to_luma
 
 # 2 倍券、全彩（剩 29 分鐘）的亮度，每格 = 亮度 // 16，30x30（跟祈禱圖示一樣大）。
@@ -121,6 +121,8 @@ _LABEL_PLANS = {
 }
 # 每列正規化的相關係數門檻：圖示本體至少這麼像才算找到；字樣至少這麼像、而且比另一種高出這麼多才認。
 MATCH_MIN_SCORE = 0.6
+# 介面放大時，縮成原生大小的畫面上圖示會被縮壞一點：門檻放低先找，再回原尺寸畫面確認（``read_scaled``）。
+SCALED_FIND_SCORE = 0.4
 LABEL_MIN_SCORE = 0.5
 LABEL_MIN_MARGIN = 0.15
 # 小地圖跟 buff 都貼著遊戲畫面的頂端：實測（1366x768）buff 圖示上緣在小地圖標題列上緣往上 4 個像素，
@@ -163,16 +165,17 @@ def _luma(frame: np.ndarray, x0: int, x1: int, y0: int, y1: int) -> np.ndarray:
     return np.pad(luma, ((0, 0), (0, extra)), mode="edge") if extra > 0 and luma.size else luma
 
 
-def _search(frame: np.ndarray, x0: int, x1: int, y0: int, y1: int) -> tuple[int, int, float] | None:
+def _search(frame: np.ndarray, x0: int, x1: int, y0: int, y1: int,
+            min_score: float = MATCH_MIN_SCORE) -> tuple[int, int, float] | None:
     height, width = frame.shape[:2]
     x0, x1, y0, y1 = max(0, x0), min(width + EDGE_PAD, x1), max(0, y0), min(height, y1)
     if x1 - x0 < ICON_W or y1 - y0 < ICON_H:
         return None
-    return prayer.best_match(_luma(frame, x0, x1, y0, y1), x0, y0, _BODY_PLAN, MATCH_MIN_SCORE)
+    return prayer.best_match(_luma(frame, x0, x1, y0, y1), x0, y0, _BODY_PLAN, min_score)
 
 
 def find(frame: np.ndarray, hint: tuple[int, int] | None = None,
-         anchor: int | None = None) -> CouponRead | None:
+         anchor: int | None = None, min_score: float = MATCH_MIN_SCORE) -> CouponRead | None:
     """找畫面上的經驗加倍券圖示，認出倍率。沒有圖示回傳 None。
 
     背包裡的加倍券跟 buff 的圖示一模一樣（連黑框都一樣），所以**不做大範圍搜尋**，只在 buff 那一排找：
@@ -182,23 +185,49 @@ def find(frame: np.ndarray, hint: tuple[int, int] | None = None,
       標題列時，buff 不在畫面最上面，靠它找；上下差一點也找得到。
     * 都沒有就只看畫面最上面那一條（分享的就是遊戲畫面本身時，buff 就在那裡）。背包的格子離視窗頂端
       至少六十個像素，不會出現在這裡。
+
+    ``min_score``：圖示本體至少要這麼像（介面放大時用 ``SCALED_FIND_SCORE``，再交給 ``read_scaled`` 確認）。
     """
     height, width = frame.shape[:2]
     found = None
     if hint is not None:
         left, top = hint
         found = _search(frame, left - prayer.TRACK_RADIUS, left + ICON_W + prayer.TRACK_RADIUS,
-                        top - prayer.TRACK_RADIUS, top + ICON_H + prayer.TRACK_RADIUS)
+                        top - prayer.TRACK_RADIUS, top + ICON_H + prayer.TRACK_RADIUS, min_score)
     x0 = int(width * (1 - prayer.SEARCH_RIGHT_FRACTION))
     if found is None and anchor is not None:
-        found = _search(frame, x0, width + EDGE_PAD, anchor - ANCHOR_SLACK, anchor + ICON_H + ANCHOR_SLACK)
+        found = _search(frame, x0, width + EDGE_PAD, anchor - ANCHOR_SLACK, anchor + ICON_H + ANCHOR_SLACK,
+                        min_score)
     if found is None:
-        found = _search(frame, x0, width + EDGE_PAD, 0, prayer.SEARCH_ROWS)
+        found = _search(frame, x0, width + EDGE_PAD, 0, prayer.SEARCH_ROWS, min_score)
     if found is None:
         return None
     left, top, score = found
-    luma = _luma(frame, left, left + ICON_W, top, top + ICON_H)
+    return _read_labels(_luma(frame, left, left + ICON_W, top, top + ICON_H), left, top, score)
+
+
+def _read_labels(luma: np.ndarray, left: int, top: int, score: float) -> CouponRead:
     labels = {f: round(_label_score(luma, 0, 0, f), 3) for f in _LABEL_PLANS}
     (best, s1), (_, s2) = sorted(labels.items(), key=lambda kv: -kv[1])
     factor = best if s1 >= LABEL_MIN_SCORE and s1 - s2 >= LABEL_MIN_MARGIN else None
     return CouponRead(left, top, score, factor, labels)
+
+
+def _body_score(pixels: np.ndarray) -> float:
+    return float(prayer.score_map(to_luma(pixels.astype(np.uint8)), _BODY_PLAN)[0, 0])
+
+
+def read_scaled(source: np.ndarray, found: CouponRead, scale: float) -> CouponRead | None:
+    """遊戲介面放大時（``vision/uiscale.py``）重新認倍率。
+
+    ``found`` 是在縮成原生大小的畫面上找到的；縮小時一像素粗的字樣筆畫會被縮壞，1.5 倍、2 倍常常分不出來。
+    這裡回到原尺寸的畫面 ``source``，在那個位置附近找出圖示真正的取樣起點、取樣回原生大小再認一次。
+    在原尺寸的畫面上對不到圖示時回傳 None。位置仍是 ``found`` 的（原生座標）。
+    """
+    locked = uiscale.lock(source, scale, (found.left * scale, found.top * scale), ICON_H, ICON_W, _body_score,
+                          edge=int(np.ceil(EDGE_PAD * scale)))
+    if locked is None or locked[2] < MATCH_MIN_SCORE:
+        return None
+    pixels = uiscale.sample(source, scale, np.arange(ICON_H), np.arange(ICON_W), locked[1], locked[0],
+                            int(np.ceil(EDGE_PAD * scale)))
+    return _read_labels(to_luma(pixels.astype(np.uint8)), found.left, found.top, round(locked[2], 3))

@@ -26,6 +26,9 @@ MIN_SCALE = 1.15
 # 黑邊：整列最亮的通道都不超過這個值。
 DARK = 16
 
+# 量出來的倍率（``uiscale.measure``）跟某個解析度的放大倍率差在這個比例以內，才試那個解析度。
+SCALE_TOLERANCE = 0.03
+
 
 @dataclass(frozen=True)
 class View:
@@ -65,7 +68,8 @@ def resample(bgra: np.ndarray, view: View) -> np.ndarray:
     return bgra[np.clip(ys, 0, height - 1)][:, np.clip(xs, 0, width - 1)]
 
 
-def candidate_views(bgra: np.ndarray) -> list[View]:
+def candidate_views(bgra: np.ndarray, scale: float | None = None) -> list[View]:
+    """每個常見解析度放大到這張畫面的框；給了量出來的 ``scale`` 就只留倍率對得上的。"""
     edges = content_bottom_edges(bgra)
     if edges is None:
         return []
@@ -73,10 +77,12 @@ def candidate_views(bgra: np.ndarray) -> list[View]:
     span = right - left
     views = []
     for width, height in LOGICAL_SIZES:
-        scale = span / width
-        if scale < MIN_SCALE:
+        factor = span / width
+        if factor < MIN_SCALE:
             continue
-        h = height * scale
+        if scale is not None and abs(factor - scale) > scale * SCALE_TOLERANCE:
+            continue
+        h = height * factor
         top = bottom - h
         if top < -1:
             continue
@@ -85,9 +91,9 @@ def candidate_views(bgra: np.ndarray) -> list[View]:
     return views
 
 
-def find_view(bgra: np.ndarray, templates: TemplateSet) -> View | None:
+def find_view(bgra: np.ndarray, templates: TemplateSet, scale: float | None = None) -> View | None:
     """原始畫面找不到經驗值欄位時呼叫：猜出放大前的大小，縮回去找得到就回傳那個框。"""
-    for view in candidate_views(bgra):
+    for view in candidate_views(bgra, scale):
         found = locate_exp_field(resample(bgra, view), templates)
         if found is not None and found.confident:
             return view
