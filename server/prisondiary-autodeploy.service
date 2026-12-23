@@ -1,0 +1,15 @@
+# 服刑日誌後端的自動部署（autodeploy.py），由 prisondiary-autodeploy.timer 每 5 分鐘叫一次，不需要 root：
+#   cp autodeploy.py ~/prisondiary-api/
+#   cp prisondiary-autodeploy.service prisondiary-autodeploy.timer ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now prisondiary-autodeploy.timer
+# 看紀錄：journalctl --user -u prisondiary-autodeploy；看下次什麼時候跑：systemctl --user list-timers
+[Unit]
+Description=PrisonDiary API auto deploy (latest passing commit on main)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/prisondiary-api
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 %h/prisondiary-api/autodeploy.py
+TimeoutStartSec=5min

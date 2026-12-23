@@ -173,7 +173,8 @@ SQLite   ~/prisondiary-api/data/records.db
 | 資料檔 | `~/prisondiary-api/data/records.db`，SQLite 的 WAL 模式、`synchronous=NORMAL`（少寫幾次 SD 卡；斷電最多丟最後幾筆，不會壞檔） |
 | 對外 | Tailscale 1.104（`tailscaled` 是系統服務，開機自動啟動）；`tailscale funnel --bg 8787` 把 `https://prisondiary.tailcfc41e.ts.net` 轉到 `http://127.0.0.1:8787`，設定記在 tailscaled 裡，重開機後自己恢復 |
 | 網頁指向 | `web/index.html` 的 `SYNC_API` 填上面的網址；改成空字串時整個上傳功能是關的，「排行榜」頁籤也不會出現 |
-| 備份 | 還沒有，資料只在 SD 卡上 |
+| 自動部署 | systemd 使用者 timer `prisondiary-autodeploy.timer` 每 5 分鐘跑 `~/prisondiary-api/autodeploy.py`（repo 的 `server/autodeploy.py`），見下面「安裝、更新與維護」 |
+| 備份 | 只有自動部署每次換版前的那份（`~/prisondiary-api/autodeploy/backups/`，留最近 5 份），都在同一張 SD 卡上 |
 
 ### 程式的組成
 
@@ -351,14 +352,32 @@ PY
 
 第一次安裝照 `server/prisondiary-api.service` 開頭的說明做，再在主機上裝 Tailscale、登入、執行 `tailscale funnel --bg 8787`（第一次會給一條連結，要到 Tailscale 後台同意啟用 Funnel）。
 
-程式或名稱清單改了要自己複製過去再重啟，服務中斷幾秒，網頁傳不上去的會自己再試。`names.json` 一定要跟 `app.py` 放在同一個資料夾，沒有它服務起不來：
+#### 自動部署
+
+`server/autodeploy.py` 跑在主機上，由 systemd 使用者 timer 每 5 分鐘叫一次（安裝方式寫在 `server/prisondiary-autodeploy.service` 開頭）。主機不開對外的連線、不放 token：repo 是公開的，直接用不登入的 GitHub API（一輪一次，額度每小時 60 次）。每一輪：
+
+1. 查 `main` 最近一次整個成功的 GitHub Actions（`pages.yml`，測試沒過就不會成功），跟上次處理過的 commit 一樣就結束；比上次的舊（重跑了舊的 run）也不動。
+2. 下載那個 commit 的 `server/app.py` 與 `server/names.json`，跟主機上的一樣就只記下 commit。
+3. 不一樣：檢查語法，再用新程式開一個空資料檔的後端（port 8797）試跑，`/api/health` 回得來才繼續；沒過就不動服務。
+4. 備份現在的 `app.py`、`names.json` 與 `records.db`（`sqlite3` 的 `backup()`）到 `~/prisondiary-api/autodeploy/backups/`，只留最近 5 份；換上新檔、重啟服務。
+5. 重啟後 40 秒內 health 回不來，就停服務、換回舊檔與舊資料檔，再啟動。
+6. 結果寫進 journal；有設 Discord webhook（跟 `app.py` 共用 `discord_webhook.txt`）也發一則。部署失敗的 commit 記下來不重試，等下一個新 commit。
+7. `server/autodeploy.py` 自己有新版也一起換掉，下一輪生效（systemd 的兩個設定檔不會自己更新）。
+
+狀態記在 `~/prisondiary-api/autodeploy/state.json`（處理過的 commit、結果、時間）。第一次跑只記下目前的 commit，不動服務。`python3 autodeploy.py --dry-run` 只說會做什麼。
+
+所以推送到 `main`、測試過了以後，網站和後端大約同時更新（後端最多晚 5 分鐘多），網頁要能在舊後端上撐過這幾分鐘。後端非先上不可的時候，先推只改後端的 commit，等它部署好（看 journal 或 Discord）再推網頁，或照下面手動部署。
+
+#### 手動部署
+
+`names.json` 一定要跟 `app.py` 放在同一個資料夾，沒有它服務起不來。手動放上去的版本之後自動部署會比對，內容一樣就不會再重啟：
 
 ```bash
 scp server/app.py server/names.json <使用者>@<主機>:prisondiary-api/
 ssh <使用者>@<主機> systemctl --user restart prisondiary-api
 ```
 
-網頁與後端都要改的時候先更新後端：舊網頁還會被瀏覽器快取一陣子，後端要同時認得新舊兩種請求。
+服務重啟時中斷幾秒，網頁傳不上去的會自己再試。舊網頁還會被瀏覽器快取一陣子，後端要同時認得新舊兩種請求。
 
 | 要做的事 | 指令（在主機上） |
 | --- | --- |

@@ -1,0 +1,11 @@
+# 每 5 分鐘查一次有沒有新的後端版本（說明在 prisondiary-autodeploy.service 開頭）
+[Unit]
+Description=Check for a new PrisonDiary API version every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target
