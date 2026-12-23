@@ -524,10 +524,9 @@
   .zk-chip > span { flex: 1 0 auto; font-weight: 700; white-space: nowrap; }     /* 編號不縮，寬度不夠就少排一欄 */
   .zk-chip img { width: 14px; height: 14px; }
   .zk-chip small { font: 700 10px var(--mono); margin-left: -2px; }
-  /* 鑰匙、卷軸各佔固定寬度，沒有也留空，整排的圖示才會對齊 */
-  .zk-chip .zk-k, .zk-chip .zk-s { flex: none; display: inline-flex; align-items: center; }
-  .zk-chip .zk-k { width: 14px; }
-  .zk-chip .zk-s { width: 24px; gap: 1px; }
+  /* 符號一律靠右：有卷軸時卷軸在最右、鑰匙在它前面；只有鑰匙或 ⊗ 時就貼在最右邊 */
+  .zk-chip .zk-k, .zk-chip .zk-s { flex: none; display: inline-flex; align-items: center; gap: 1px; }
+  .zk-chip .zk-k:empty, .zk-chip .zk-s:empty { display: none; }
   .zk-chip .zk-k img, .zk-chip .zk-s img { flex: none; }
   .zk-chip .zk-s small { margin-left: 0; }
   .zk-chip.done { background: color-mix(in srgb, var(--ok) 22%, var(--surface)); border-color: var(--ok); }
@@ -1326,7 +1325,6 @@
     .m-zk .zk-chips { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 2px; flex: none; }
     .m-zk .zk-chip { padding: 1px 3px; font-size: 10.5px; }
     .m-zk .zk-chip input, .m-zk .zk-chip .zk-s { display: none; }
-    .m-zk .zk-chip .zk-k { width: auto; }
     .m-zk .zk-chip .zk-k img { width: 11px; height: 11px; }
     .m-zk .zk-chip .zk-none { font-size: 11px; }
     .m-zk .zk-party-line { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1382,7 +1380,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.8</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.9</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1912,6 +1910,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.67.9", "date": "2026-12-23", "notes": ["炎魔小工具的區域格子，鑰匙、卷軸和 ⊗ 一律靠右對齊。"]},
   {"v": "0.67.8", "date": "2026-12-23", "notes": ["炎魔小工具：沒有卷軸也沒有鑰匙的區域，格子上會標一個 ⊗。", "小浮窗的區域格子也會顯示鑰匙和 ⊗（寬度有限，不放卷軸）。", "你所在的區域格子用琥珀色標出，隊友所在的區域用藍色；跟隊友在同一區時以你的琥珀色為主。"]},
   {"v": "0.67.7", "date": "2026-12-23", "notes": ["炎魔小工具的區域格子加寬，編號不會再被鑰匙、卷軸圖示壓到；畫面太窄時改成少排一欄。"]},
   {"v": "0.67.6", "date": "2026-12-23", "notes": ["炎魔小工具的區域格子把鑰匙移到卷軸前面，鑰匙與卷軸各自對齊成一欄，看起來比較整齊。"]},
