@@ -533,8 +533,10 @@
   .zk-chip.done { background: color-mix(in srgb, var(--ok) 22%, var(--surface)); border-color: var(--ok); }
   .zk-chip.done > span { text-decoration: line-through; text-decoration-color: var(--ok); }
   .zk-chip.view { box-shadow: inset 0 0 0 2px var(--ink); }
-  .zk-chip.here::after { content: ""; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px;
-    border-radius: 50%; background: var(--accent); }
+  /* 所在區域：自己是琥珀色，隊友是藍色；同一區時以自己為主（class 只會有其中一個） */
+  .zk-chip.here { background: color-mix(in srgb, var(--accent) 30%, var(--surface)); border-color: var(--accent); }
+  .zk-chip.mate-here { background: color-mix(in srgb, #4ea3e6 30%, var(--surface)); border-color: #4ea3e6; }
+  .zk-chip .zk-none { font: 700 13px/1 var(--body); font-style: normal; color: var(--muted); }
   .zk-chip .zk-mates { position: absolute; bottom: -1px; right: 2px; font: 700 9px var(--mono); color: var(--accent); }
   .zk-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .zk-row button { padding: 4px 10px; font-size: 13px; border-width: 1px; }
@@ -1323,7 +1325,10 @@
     .m-zk .zk-pic img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: contain; }
     .m-zk .zk-chips { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 2px; flex: none; }
     .m-zk .zk-chip { padding: 1px 3px; font-size: 10.5px; }
-    .m-zk .zk-chip input, .m-zk .zk-chip .zk-k, .m-zk .zk-chip .zk-s { display: none; }
+    .m-zk .zk-chip input, .m-zk .zk-chip .zk-s { display: none; }
+    .m-zk .zk-chip .zk-k { width: auto; }
+    .m-zk .zk-chip .zk-k img { width: 11px; height: 11px; }
+    .m-zk .zk-chip .zk-none { font-size: 11px; }
     .m-zk .zk-party-line { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .gq-tabs { display: flex; gap: 3px; flex-wrap: wrap; }
     .gq-tabs button { padding: 1px 6px; font: 500 11px var(--body); border-width: 1px; }
@@ -1377,7 +1382,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.7</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.8</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1907,6 +1912,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.67.8", "date": "2026-12-23", "notes": ["炎魔小工具：沒有卷軸也沒有鑰匙的區域，格子上會標一個 ⊗。", "小浮窗的區域格子也會顯示鑰匙和 ⊗（寬度有限，不放卷軸）。", "你所在的區域格子用琥珀色標出，隊友所在的區域用藍色；跟隊友在同一區時以你的琥珀色為主。"]},
   {"v": "0.67.7", "date": "2026-12-23", "notes": ["炎魔小工具的區域格子加寬，編號不會再被鑰匙、卷軸圖示壓到；畫面太窄時改成少排一欄。"]},
   {"v": "0.67.6", "date": "2026-12-23", "notes": ["炎魔小工具的區域格子把鑰匙移到卷軸前面，鑰匙與卷軸各自對齊成一欄，看起來比較整齊。"]},
   {"v": "0.67.5", "date": "2026-12-23", "notes": ["炎魔小工具：「局外組隊」改名為「組隊以共享進度」，進度那行改成「目前已收集」，只算卷軸與鑰匙，不再統計打完幾張圖。", "勾選框改叫「這區打完了」，雙擊區域格子也能勾。", "「回到目前所在地圖」只在讀得到你目前在第一階段哪一區時才出現。", "小浮窗把收集數量那行移到最上面，區域名稱那行放在圖的正上方。"]},
@@ -4380,12 +4386,16 @@ function zkChips() {
   const mates = zkMates();
   return `<div class="zk-chips">${ZK_MAPS.map(([id, short, full, s, k]) => {
     const doneBy = mates.filter((m) => m.done.includes(id));
-    const cls = [zk.done.has(id) && "done", id === zk.here && "here", id === (zk.view ?? zk.here) && "view"].filter(Boolean).join(" ");
-    const tip = [full, s ? `回家卷軸秘笈 ${s}` : "", k ? `寶箱鑰匙 ${k}` : "",
+    const mateHere = mates.filter((m) => m.here === short);
+    // 自己在這區就用自己的顏色（跟隊友同一區也一樣），只有隊友在才用隊友的顏色
+    const cls = [zk.done.has(id) && "done", id === zk.here ? "here" : mateHere.length && "mate-here",
+      id === (zk.view ?? zk.here) && "view"].filter(Boolean).join(" ");
+    const tip = [full, s ? `回家卷軸秘笈 ${s}` : "", k ? `寶箱鑰匙 ${k}` : "", !s && !k ? "沒有卷軸也沒有鑰匙" : "",
+      id === zk.here ? "你在這區" : "", mateHere.length ? `隊友在這區：${mateHere.map((m) => m.name || m.code).join("、")}` : "",
       doneBy.length ? `隊友打完：${doneBy.map((m) => m.name || m.code).join("、")}` : ""].filter(Boolean).join("\n");
     return `<div class="zk-chip ${cls}" data-zk-view="${id}" title="${zkEsc(tip + "\n雙擊：這區打完了")}">
       <input type="checkbox" data-zk-done="${id}"${zk.done.has(id) ? " checked" : ""} title="這區打完了（雙擊格子也可以）">
-      <span>${short}</span><b class="zk-k">${k ? `<img src="${zkIcon("key.png")}" alt="">` : ""}</b><b class="zk-s">${s ? `<img src="${zkIcon("scroll.png")}" alt=""><small>${s}</small>` : ""}</b>
+      <span>${short}</span><b class="zk-k">${k ? `<img src="${zkIcon("key.png")}" alt="">` : s ? "" : '<i class="zk-none" aria-label="沒有東西">⊗</i>'}</b><b class="zk-s">${s ? `<img src="${zkIcon("scroll.png")}" alt=""><small>${s}</small>` : ""}</b>
       ${doneBy.length ? `<i class="zk-mates">${"✓".repeat(Math.min(doneBy.length, 3))}</i>` : ""}</div>`;
   }).join("")}</div>`;
 }
