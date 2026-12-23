@@ -502,7 +502,7 @@
   /* 中央塔的圖照視窗寬度放，視窗被拉矮時跟著縮小 */
   .gq-tower { display: block; flex: 0 1 auto; min-height: 80px; width: 100%; height: auto; object-fit: contain; }
   #goddess, #zakum { margin-top: 20px; }
-  /* ---------- 炎魔前置任務第一階段：左邊目前地圖的標記圖，右邊進度與局外組隊；小浮窗也共用 ---------- */
+  /* ---------- 炎魔前置任務第一階段：左邊目前地圖的標記圖，右邊進度與組隊以共享進度；小浮窗也共用 ---------- */
   .zk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); gap: 14px; align-items: start; }
   .zk-grid .zk-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   @media (max-width: 860px) { .zk-grid { grid-template-columns: minmax(0, 1fr); } }
@@ -520,7 +520,7 @@
   .zk-totals img, .zk-chip img { width: 18px; height: 18px; image-rendering: pixelated; }
   .zk-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; }
   .zk-chip { position: relative; display: flex; align-items: center; gap: 3px; padding: 3px 5px; min-width: 0;
-    border: 1px solid var(--line); background: var(--surface); font-size: 12px; cursor: pointer; }
+    border: 1px solid var(--line); background: var(--surface); font-size: 12px; cursor: pointer; user-select: none; }
   .zk-chip > span { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; }
   .zk-chip img { width: 14px; height: 14px; }
   .zk-chip small { font: 700 10px var(--mono); margin-left: -2px; }
@@ -1371,7 +1371,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.4</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.5</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1901,6 +1901,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.67.5", "date": "2026-12-23", "notes": ["炎魔小工具：「局外組隊」改名為「組隊以共享進度」，進度那行改成「目前已收集」，只算卷軸與鑰匙，不再統計打完幾張圖。", "勾選框改叫「這區打完了」，雙擊區域格子也能勾。", "「回到目前所在地圖」只在讀得到你目前在第一階段哪一區時才出現。", "小浮窗把收集數量那行移到最上面，區域名稱那行放在圖的正上方。"]},
   {"v": "0.67.4", "date": "2026-12-23", "notes": ["網頁這邊沒有變化。排行榜與回報的伺服器之後會在測試通過後自動更新，新功能上線會比較快。"]},
   {"v": "0.67.3", "date": "2026-12-23", "notes": ["「女神組隊任務」和「炎魔前置任務」兩塊改成預設收起來，展開過的會記住。", "炎魔組隊只有在那一塊展開著、或小浮窗切到炎魔時才每 5 秒同步一次，其他時候一分鐘一次。"]},
   {"v": "0.67.2", "date": "2026-12-23", "notes": ["炎魔組隊：有人加入或離開你的房間時，會跳出一行提醒並響一聲，房主解散時隊員也會收到。", "炎魔小工具展開著（或小浮窗切在炎魔）時改成每 5 秒同步一次，在村莊等隊友加入不用再等上一分鐘。"]},
@@ -3951,6 +3952,7 @@ function mountMini(win) {
   doc.getElementById("m-gq").addEventListener("click", onGoddessClick);
   doc.getElementById("m-zk-toggle").addEventListener("click", () => setMiniTool(win, zk.on ? null : "zk"));
   doc.getElementById("m-zk").addEventListener("click", onZakumClick);
+  doc.getElementById("m-zk").addEventListener("dblclick", onZakumDblClick);
   renderGoddess(true);
   renderZakum(true);
   const close = doc.getElementById("m-close");
@@ -4260,7 +4262,7 @@ renderGoddess(true);
 // 依地圖名稱顯示那一區標好的小地圖（goddess/zakum/<地圖 ID>.webp：紅框回家卷軸秘笈、黃框寶箱鑰匙、藍框傳回外區）。
 // 進度：在一張圖待過、換到別張圖，就把那張記成打完（外區每一洞都會經過，不自動記，要手動勾）；也可以手動勾掉。
 // 打完的圖加總卷軸與鑰匙。出到「通往殘暴炎魔之門」就自動清空進度。
-// 局外組隊：後端給每個瀏覽器一組 4 位數代碼，輸入別人的代碼就進同一間，同房的人的進度互相看得到。
+// 組隊以共享進度：後端給每個瀏覽器一組 4 位數代碼，輸入別人的代碼就進同一間，同房的人的進度互相看得到。
 // 組隊中（加入了別人、或有人加進來）要先離開才能再加別人。房間只放在後端的記憶體裡。
 const ZK_STREET = "阿杜比斯的任務Ⅰ";
 const ZK_GATE = "通往殘暴炎魔之門";
@@ -4373,8 +4375,8 @@ function zkChips() {
     const cls = [zk.done.has(id) && "done", id === zk.here && "here", id === (zk.view ?? zk.here) && "view"].filter(Boolean).join(" ");
     const tip = [full, s ? `回家卷軸秘笈 ${s}` : "", k ? `寶箱鑰匙 ${k}` : "",
       doneBy.length ? `隊友打完：${doneBy.map((m) => m.name || m.code).join("、")}` : ""].filter(Boolean).join("\n");
-    return `<div class="zk-chip ${cls}" data-zk-view="${id}" title="${zkEsc(tip)}">
-      <input type="checkbox" data-zk-done="${id}"${zk.done.has(id) ? " checked" : ""} title="打完了">
+    return `<div class="zk-chip ${cls}" data-zk-view="${id}" title="${zkEsc(tip + "\n雙擊：這區打完了")}">
+      <input type="checkbox" data-zk-done="${id}"${zk.done.has(id) ? " checked" : ""} title="這區打完了（雙擊格子也可以）">
       <span>${short}</span>${s ? `<img src="${zkIcon("scroll.png")}" alt=""><small>${s}</small>` : ""}${k ? `<img src="${zkIcon("key.png")}" alt="">` : ""}
       ${doneBy.length ? `<i class="zk-mates">${"✓".repeat(Math.min(doneBy.length, 3))}</i>` : ""}</div>`;
   }).join("")}</div>`;
@@ -4383,7 +4385,7 @@ function zkChips() {
 function zkTotalsHtml() {
   const t = zkTotals(zk.done);
   return `<div class="zk-totals">
-    <span title="打完的地圖">打完 <b>${t.n}</b>/${ZK_MAPS.length}</span>
+    <span title="打完的區域加起來的卷軸與鑰匙">目前已收集</span>
     <span title="打完的地圖加起來的回家卷軸秘笈"><img src="${zkIcon("scroll.png")}" alt="回家卷軸秘笈"><b>${t.s}</b>/${ZK_ALL[0]}</span>
     <span title="打完的地圖加起來的寶箱鑰匙"><img src="${zkIcon("key.png")}" alt="寶箱鑰匙"><b>${t.k}</b>/${ZK_ALL[1]}</span>
   </div>`;
@@ -4400,8 +4402,8 @@ function zkViewHead(mini) {
   const m = id && ZK_BY_ID.get(id);
   const title = m ? `${m[1] === "外區" ? "外區" : m[1] + " 區"}${id === zk.here ? "" : "（瀏覽中）"}` : "目前不在第一階段";
   return `<div class="zk-head"><h3>${title}</h3>
-    ${m ? `<label class="zk-done-here" title="這張圖打完了"><input type="checkbox" data-zk-done="${id}"${zk.done.has(id) ? " checked" : ""}>打完了</label>` : ""}
-    ${zk.view && zk.view !== zk.here ? `<button class="secondary" data-zk-follow title="回到目前所在的地圖">回目前</button>` : ""}
+    ${m ? `<label class="zk-done-here" title="這區打完了"><input type="checkbox" data-zk-done="${id}"${zk.done.has(id) ? " checked" : ""}>這區打完了</label>` : ""}
+    ${zk.view && zk.here && zk.view !== zk.here ? `<button class="secondary" data-zk-follow>回到目前所在地圖</button>` : ""}
     ${mini ? "" : ""}</div>`;
 }
 
@@ -4413,7 +4415,7 @@ function zkPartyHtml() {
     const t = zkTotals(m.done);
     const where = m.here || "—";
     return `<tr class="${m.me ? "me" : ""}"><td><span class="${m.host ? "host" : ""}">${zkEsc(m.name || "代碼 " + m.code)}</span></td>
-      <td>${zkEsc(where)}</td><td class="num">${t.n}</td><td class="num">${t.s}</td><td class="num">${t.k}</td></tr>`;
+      <td>${zkEsc(where)}</td><td class="num">${t.s}</td><td class="num">${t.k}</td></tr>`;
   });
   return `<div class="zk-row"><span class="gq-note">我的房間代碼</span><span class="zk-code" title="給隊友輸入這組代碼，就會加進你的房間">${zk.code || "----"}</span></div>
     <div class="zk-row">
@@ -4423,7 +4425,7 @@ function zkPartyHtml() {
     </div>
     ${zk.err ? `<p class="zk-err">${zkEsc(zk.err)}</p>` : ""}
     ${zkNoticeText() ? `<p class="zk-notice">${zkEsc(zkNoticeText())}</p>` : ""}
-    ${inParty ? `<table class="zk-mates"><thead><tr><th>隊員</th><th>位置</th><th class="num" title="打完的地圖">打完</th>
+    ${inParty ? `<table class="zk-mates"><thead><tr><th>隊員</th><th>位置</th>
       <th class="num" title="回家卷軸秘笈"><img src="${zkIcon("scroll.png")}" alt="卷軸" width="14"></th>
       <th class="num" title="寶箱鑰匙"><img src="${zkIcon("key.png")}" alt="鑰匙" width="14"></th></tr></thead><tbody>${rows.join("")}</tbody></table>` : ""}`;
 }
@@ -4446,7 +4448,7 @@ function renderZakum(force = false) {
     main.innerHTML = `<div class="gq-card">${zkViewHead(false)}${zkPic()}</div>
       <div class="zk-side">
         <div class="gq-card"><div class="zk-head"><h3>進度</h3>${zkResetButton()}</div>${zkTotalsHtml()}${zkChips()}</div>
-        <div class="gq-card"><h3>局外組隊</h3>${zkPartyHtml()}</div>
+        <div class="gq-card"><h3>組隊以共享進度</h3>${zkPartyHtml()}</div>
       </div>`;
     const input = $("zk-join-code");
     if (input) { input.value = typed; if (focused) input.focus(); }
@@ -4468,10 +4470,19 @@ function renderZakumMini(key, force) {
   panel.dataset.key = key;
   const mates = zkMates();
   const party = zk.room?.party
-    ? `房間 ${zk.room.room}：` + mates.map((m) => `${m.name || m.code} ${zkTotals(m.done).n}/${ZK_MAPS.length}${m.here ? "@" + m.here : ""}`).join("　")
+    ? `房間 ${zk.room.room}：` + mates.map((m) => { const t = zkTotals(m.done); return `${m.name || m.code} 卷${t.s} 鑰${t.k}${m.here ? "@" + m.here : ""}`; }).join("　")
     : `房間代碼 ${zk.code || "----"}（組隊在主頁設定）`;
   const notice = zkNoticeText();
-  panel.innerHTML = `${zkViewHead(true)}${notice ? `<p class="zk-notice">${zkEsc(notice)}</p>` : ""}${zkTotalsHtml()}${zkPic()}${zkChips()}<div class="zk-party-line" title="${zkEsc(party)}">${zkEsc(party)}</div>`;
+  panel.innerHTML = `${notice ? `<p class="zk-notice">${zkEsc(notice)}</p>` : ""}${zkTotalsHtml()}${zkViewHead(true)}${zkPic()}${zkChips()}<div class="zk-party-line" title="${zkEsc(party)}">${zkEsc(party)}</div>`;
+}
+
+// 雙擊區域格子＝勾「這區打完了」（再雙擊一次取消，跟按勾選框一樣）
+function onZakumDblClick(e) {
+  const chip = e.target.closest?.("[data-zk-view]");
+  if (!chip || e.target.closest("input")) return;
+  const id = Number(chip.dataset.zkView);
+  zkSetDone(id, !zk.done.has(id));
+  renderZakum(true);
 }
 
 function onZakumClick(e) {
@@ -4565,6 +4576,7 @@ function zkSyncSoon() {
 }
 
 $("zk-main").addEventListener("click", onZakumClick);
+$("zk-main").addEventListener("dblclick", onZakumDblClick);
 $("zk-main").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.id === "zk-join-code") $("zk-main").querySelector("[data-zk-join]")?.click();
 });
