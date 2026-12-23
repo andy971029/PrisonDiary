@@ -518,10 +518,10 @@
   .zk-totals span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .zk-totals b { font: 700 15px var(--mono); }
   .zk-totals img, .zk-chip img { width: 18px; height: 18px; image-rendering: pixelated; }
-  .zk-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; }
+  .zk-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 4px; }
   .zk-chip { position: relative; display: flex; align-items: center; gap: 3px; padding: 3px 5px; min-width: 0;
     border: 1px solid var(--line); background: var(--surface); font-size: 12px; cursor: pointer; user-select: none; }
-  .zk-chip > span { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; }
+  .zk-chip > span { flex: 1 0 auto; font-weight: 700; white-space: nowrap; }     /* 編號不縮，寬度不夠就少排一欄 */
   .zk-chip img { width: 14px; height: 14px; }
   .zk-chip small { font: 700 10px var(--mono); margin-left: -2px; }
   /* 鑰匙、卷軸各佔固定寬度，沒有也留空，整排的圖示才會對齊 */
@@ -1377,7 +1377,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.6</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.7</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1907,6 +1907,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.67.7", "date": "2026-12-23", "notes": ["炎魔小工具的區域格子加寬，編號不會再被鑰匙、卷軸圖示壓到；畫面太窄時改成少排一欄。"]},
   {"v": "0.67.6", "date": "2026-12-23", "notes": ["炎魔小工具的區域格子把鑰匙移到卷軸前面，鑰匙與卷軸各自對齊成一欄，看起來比較整齊。"]},
   {"v": "0.67.5", "date": "2026-12-23", "notes": ["炎魔小工具：「局外組隊」改名為「組隊以共享進度」，進度那行改成「目前已收集」，只算卷軸與鑰匙，不再統計打完幾張圖。", "勾選框改叫「這區打完了」，雙擊區域格子也能勾。", "「回到目前所在地圖」只在讀得到你目前在第一階段哪一區時才出現。", "小浮窗把收集數量那行移到最上面，區域名稱那行放在圖的正上方。"]},
   {"v": "0.67.4", "date": "2026-12-23", "notes": ["網頁這邊沒有變化。排行榜與回報的伺服器之後會在測試通過後自動更新，新功能上線會比較快。"]},
