@@ -524,6 +524,12 @@
   .zk-chip > span { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; }
   .zk-chip img { width: 14px; height: 14px; }
   .zk-chip small { font: 700 10px var(--mono); margin-left: -2px; }
+  /* 鑰匙、卷軸各佔固定寬度，沒有也留空，整排的圖示才會對齊 */
+  .zk-chip .zk-k, .zk-chip .zk-s { flex: none; display: inline-flex; align-items: center; }
+  .zk-chip .zk-k { width: 14px; }
+  .zk-chip .zk-s { width: 24px; gap: 1px; }
+  .zk-chip .zk-k img, .zk-chip .zk-s img { flex: none; }
+  .zk-chip .zk-s small { margin-left: 0; }
   .zk-chip.done { background: color-mix(in srgb, var(--ok) 22%, var(--surface)); border-color: var(--ok); }
   .zk-chip.done > span { text-decoration: line-through; text-decoration-color: var(--ok); }
   .zk-chip.view { box-shadow: inset 0 0 0 2px var(--ink); }
@@ -1317,7 +1323,7 @@
     .m-zk .zk-pic img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: contain; }
     .m-zk .zk-chips { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 2px; flex: none; }
     .m-zk .zk-chip { padding: 1px 3px; font-size: 10.5px; }
-    .m-zk .zk-chip input, .m-zk .zk-chip img, .m-zk .zk-chip small { display: none; }
+    .m-zk .zk-chip input, .m-zk .zk-chip .zk-k, .m-zk .zk-chip .zk-s { display: none; }
     .m-zk .zk-party-line { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .gq-tabs { display: flex; gap: 3px; flex-wrap: wrap; }
     .gq-tabs button { padding: 1px 6px; font: 500 11px var(--body); border-width: 1px; }
@@ -1371,7 +1377,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.5</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.6</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1901,6 +1907,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.67.6", "date": "2026-12-23", "notes": ["炎魔小工具的區域格子把鑰匙移到卷軸前面，鑰匙與卷軸各自對齊成一欄，看起來比較整齊。"]},
   {"v": "0.67.5", "date": "2026-12-23", "notes": ["炎魔小工具：「局外組隊」改名為「組隊以共享進度」，進度那行改成「目前已收集」，只算卷軸與鑰匙，不再統計打完幾張圖。", "勾選框改叫「這區打完了」，雙擊區域格子也能勾。", "「回到目前所在地圖」只在讀得到你目前在第一階段哪一區時才出現。", "小浮窗把收集數量那行移到最上面，區域名稱那行放在圖的正上方。"]},
   {"v": "0.67.4", "date": "2026-12-23", "notes": ["網頁這邊沒有變化。排行榜與回報的伺服器之後會在測試通過後自動更新，新功能上線會比較快。"]},
   {"v": "0.67.3", "date": "2026-12-23", "notes": ["「女神組隊任務」和「炎魔前置任務」兩塊改成預設收起來，展開過的會記住。", "炎魔組隊只有在那一塊展開著、或小浮窗切到炎魔時才每 5 秒同步一次，其他時候一分鐘一次。"]},
@@ -4377,7 +4384,7 @@ function zkChips() {
       doneBy.length ? `隊友打完：${doneBy.map((m) => m.name || m.code).join("、")}` : ""].filter(Boolean).join("\n");
     return `<div class="zk-chip ${cls}" data-zk-view="${id}" title="${zkEsc(tip + "\n雙擊：這區打完了")}">
       <input type="checkbox" data-zk-done="${id}"${zk.done.has(id) ? " checked" : ""} title="這區打完了（雙擊格子也可以）">
-      <span>${short}</span>${s ? `<img src="${zkIcon("scroll.png")}" alt=""><small>${s}</small>` : ""}${k ? `<img src="${zkIcon("key.png")}" alt="">` : ""}
+      <span>${short}</span><b class="zk-k">${k ? `<img src="${zkIcon("key.png")}" alt="">` : ""}</b><b class="zk-s">${s ? `<img src="${zkIcon("scroll.png")}" alt=""><small>${s}</small>` : ""}</b>
       ${doneBy.length ? `<i class="zk-mates">${"✓".repeat(Math.min(doneBy.length, 3))}</i>` : ""}</div>`;
   }).join("")}</div>`;
 }
