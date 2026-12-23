@@ -148,7 +148,7 @@ server/
 使用者的瀏覽器（GitHub Pages 上的 web/index.html）
    │  HTTPS，跨網域（後端回 Access-Control-Allow-Origin: *）
    ▼
-Tailscale Funnel   https://prisondiary.tailcfc41e.ts.net
+Tailscale Funnel   https://andypi.tailcfc41e.ts.net
    │  Tailscale 的入口只轉送加密的連線，TLS 在主機上的 tailscaled 解開，
    │  再以 HTTP 連 127.0.0.1:8787，真正的來源位址放在 X-Forwarded-For
    ▼
@@ -171,7 +171,7 @@ SQLite   ~/prisondiary-api/data/records.db
 | 啟動參數 | `--host 0.0.0.0 --port 8787 --db ~/prisondiary-api/data/records.db`（不給 `--host` 時只聽 127.0.0.1） |
 | 記憶體上限 | `MemoryHigh=64M`、`MemoryMax=96M`；平常用不到 30 MB，同一台機器上還有別的服務 |
 | 資料檔 | `~/prisondiary-api/data/records.db`，SQLite 的 WAL 模式、`synchronous=NORMAL`（少寫幾次 SD 卡；斷電最多丟最後幾筆，不會壞檔） |
-| 對外 | Tailscale 1.104（`tailscaled` 是系統服務，開機自動啟動）；`tailscale funnel --bg 8787` 把 `https://prisondiary.tailcfc41e.ts.net` 轉到 `http://127.0.0.1:8787`，設定記在 tailscaled 裡，重開機後自己恢復 |
+| 對外 | Tailscale 1.104（`tailscaled` 是系統服務，開機自動啟動）；`tailscale funnel --bg 8787` 把 `https://andypi.tailcfc41e.ts.net` 轉到 `http://127.0.0.1:8787`，設定記在 tailscaled 裡，重開機後自己恢復 |
 | 網頁指向 | `web/index.html` 的 `SYNC_API` 填上面的網址；改成空字串時整個上傳功能是關的，「排行榜」頁籤也不會出現 |
 | 自動部署 | systemd 使用者 timer `prisondiary-autodeploy.timer` 每 5 分鐘跑 `~/prisondiary-api/autodeploy.py`（repo 的 `server/autodeploy.py`），見下面「安裝、更新與維護」 |
 | 備份 | 只有自動部署每次換版前的那份（`~/prisondiary-api/autodeploy/backups/`，留最近 5 份），都在同一張 SD 卡上 |
