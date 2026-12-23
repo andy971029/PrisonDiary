@@ -521,7 +521,8 @@
   .zk-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 4px; }
   .zk-chip { position: relative; display: flex; align-items: center; gap: 3px; padding: 3px 5px; min-width: 0;
     border: 1px solid var(--line); background: var(--surface); font-size: 12px; cursor: pointer; user-select: none; }
-  .zk-chip > span { flex: 1 0 auto; font-weight: 700; white-space: nowrap; }     /* 編號不縮，寬度不夠就少排一欄 */
+  .zk-chip > span { flex: none; font-weight: 700; white-space: nowrap; }     /* 編號不縮，寬度不夠就少排一欄 */
+  .zk-chip > .zk-gap { flex: 1 1 0; min-width: 0; }                          /* 把符號推到右邊 */
   .zk-chip img { width: 14px; height: 14px; }
   .zk-chip small { font: 700 10px var(--mono); margin-left: -2px; }
   /* 符號一律靠右：有卷軸時卷軸在最右、鑰匙在它前面；只有鑰匙或 ⊗ 時就貼在最右邊 */
@@ -536,7 +537,7 @@
   .zk-chip.here { background: color-mix(in srgb, var(--accent) 30%, var(--surface)); border-color: var(--accent); }
   .zk-chip.mate-here { background: color-mix(in srgb, #4ea3e6 30%, var(--surface)); border-color: #4ea3e6; }
   .zk-chip .zk-none { font: 700 13px/1 var(--body); font-style: normal; color: var(--muted); }
-  .zk-chip .zk-mates { position: absolute; bottom: -1px; right: 2px; font: 700 9px var(--mono); color: var(--accent); }
+  .zk-chip .zk-mates { flex: none; font: 700 10px/1 var(--mono); font-style: normal; color: var(--accent); margin-left: -1px; }   /* 隊友打完：緊跟在區域號碼後面 */
   .zk-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .zk-row button { padding: 4px 10px; font-size: 13px; border-width: 1px; }
   .zk-code { font: 700 22px var(--mono); letter-spacing: .12em; color: var(--accent); }
@@ -1380,7 +1381,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.9</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.10</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1910,6 +1911,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.67.10", "date": "2026-12-23", "notes": ["炎魔小工具：隊友打完的小勾移到區域號碼旁邊，不再跟鑰匙、卷軸擠在一起。"]},
   {"v": "0.67.9", "date": "2026-12-23", "notes": ["炎魔小工具的區域格子，鑰匙、卷軸和 ⊗ 一律靠右對齊。"]},
   {"v": "0.67.8", "date": "2026-12-23", "notes": ["炎魔小工具：沒有卷軸也沒有鑰匙的區域，格子上會標一個 ⊗。", "小浮窗的區域格子也會顯示鑰匙和 ⊗（寬度有限，不放卷軸）。", "你所在的區域格子用琥珀色標出，隊友所在的區域用藍色；跟隊友在同一區時以你的琥珀色為主。"]},
   {"v": "0.67.7", "date": "2026-12-23", "notes": ["炎魔小工具的區域格子加寬，編號不會再被鑰匙、卷軸圖示壓到；畫面太窄時改成少排一欄。"]},
@@ -4394,8 +4396,7 @@ function zkChips() {
       doneBy.length ? `隊友打完：${doneBy.map((m) => m.name || m.code).join("、")}` : ""].filter(Boolean).join("\n");
     return `<div class="zk-chip ${cls}" data-zk-view="${id}" title="${zkEsc(tip + "\n雙擊：這區打完了")}">
       <input type="checkbox" data-zk-done="${id}"${zk.done.has(id) ? " checked" : ""} title="這區打完了（雙擊格子也可以）">
-      <span>${short}</span><b class="zk-k">${k ? `<img src="${zkIcon("key.png")}" alt="">` : s ? "" : '<i class="zk-none" aria-label="沒有東西">⊗</i>'}</b><b class="zk-s">${s ? `<img src="${zkIcon("scroll.png")}" alt=""><small>${s}</small>` : ""}</b>
-      ${doneBy.length ? `<i class="zk-mates">${"✓".repeat(Math.min(doneBy.length, 3))}</i>` : ""}</div>`;
+      <span>${short}</span>${doneBy.length ? `<i class="zk-mates">${"✓".repeat(Math.min(doneBy.length, 3))}</i>` : ""}<em class="zk-gap"></em><b class="zk-k">${k ? `<img src="${zkIcon("key.png")}" alt="">` : s ? "" : '<i class="zk-none" aria-label="沒有東西">⊗</i>'}</b><b class="zk-s">${s ? `<img src="${zkIcon("scroll.png")}" alt=""><small>${s}</small>` : ""}</b></div>`;
   }).join("")}</div>`;
 }
 
