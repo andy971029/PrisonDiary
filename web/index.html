@@ -789,11 +789,11 @@
   #doll-rank-body .doll-mask { border-radius: 0; }
   .rank-mask > div, .doll-mask > div { display: flex; align-items: center; gap: 12px; padding: 12px 22px; font: 700 14px var(--body); letter-spacing: .1em;
     background: var(--surface); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
-  .rank-mask i, .doll-mask i { width: 20px; height: 20px; flex: none; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+  .rank-mask i, .doll-mask i, .doll-wait::after { width: 20px; height: 20px; flex: none; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
     animation: rank-spin .8s linear infinite; }
   @keyframes rank-spin { to { transform: rotate(360deg); } }
   @keyframes rank-fade { from { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .rank-mask, .rank-mask i, .doll-mask, .doll-mask i { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .rank-mask, .rank-mask i, .doll-mask, .doll-mask i, .doll-wait::after { animation: none; } }
   /* ---------- 職業：客戶端技能資料的快照（scripts/export_skillbook.py）。上面是選到那個系統的轉職分支，下面是選到那個職業的技能 ---------- */
   .job-card { position: relative; min-height: 300px; }
   .job-card .sec-head { align-items: center; flex-wrap: wrap; }
@@ -1146,6 +1146,12 @@
   .doll-grid button:hover { border-color: #666; }
   .doll-grid button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .doll-grid i { display: block; width: 36px; height: 36px; flex: none; }
+  /* 紙娃娃還在排隊或還沒載完的圖：先轉跟「載入中」遮罩同一個圈（樣式在 .doll-mask i 那條），載好才拿掉 */
+  .doll-wait:not(.doll-mix) { position: relative; }
+  .doll-wait::after { content: ""; position: absolute; left: 50%; top: 50%; margin: -10px 0 0 -10px; }
+  .doll-wait > * { visibility: hidden; }
+  .doll-mix.doll-wait::after { content: none; }
+  .doll-backs button.doll-wait::after { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-width: 2px; }
   .doll-ic { position: relative; flex: none; }
   .doll-ic .doll-mix { position: absolute; inset: 0; opacity: .5; }
   .doll-grid b { font-weight: 500; overflow-wrap: anywhere; }
@@ -1381,7 +1387,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.11</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.12</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1911,6 +1917,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.67.12", "date": "2026-12-25", "notes": ["紙娃娃：還沒載好的圖示、背景縮圖、調色盤預覽和排行榜造型，會先顯示跟其他頁一樣的轉圈圈，載好才換上圖。", "紙娃娃右邊的場景在背景圖還沒載完之前，也會蓋上「載入中」遮罩。"]},
   {"v": "0.67.11", "date": "2026-12-23", "notes": ["排行榜與紀錄上傳的伺服器換了新網址。如果排行榜連不上，重新整理網頁就好。"]},
   {"v": "0.67.10", "date": "2026-12-23", "notes": ["炎魔小工具：隊友打完的小勾移到區域號碼旁邊，不再跟鑰匙、卷軸擠在一起。"]},
   {"v": "0.67.9", "date": "2026-12-23", "notes": ["炎魔小工具的區域格子，鑰匙、卷軸和 ⊗ 一律靠右對齊。"]},
@@ -6171,9 +6178,11 @@ function dollDuplicates(index) {
   }
   return hide;
 }
-// 預覽畫面的「載入中」遮罩。底下那條的文字（doll-state）只留給出錯的訊息
-function dollBusy(on) {
-  $("doll-mask").hidden = !on;
+// 預覽畫面的「載入中」遮罩：造型（look）或背景場景（back）還有一個沒載完就蓋著。底下那條的文字（doll-state）只留給出錯的訊息
+const dollBusyFor = new Set();
+function dollBusy(on, why = "look") {
+  if (on) dollBusyFor.add(why); else dollBusyFor.delete(why);
+  $("doll-mask").hidden = !dollBusyFor.size;
 }
 async function dollOpen() {
   if (doll.opened) { dollRefresh(); if (!doll.evHits) dollLoadEvents(); return; }
@@ -6441,21 +6450,28 @@ function dollDraw() {
 // 背景：0 是素色（下載的 PNG 透明），1 起是購物商場試穿的背景；第一次用到才載，載好再重畫
 function dollBackImage() {
   const file = doll.back && doll.index.backs?.[doll.back - 1];
-  if (!file) return null;
+  if (!file) { dollBusy(false, "back"); return null; }
   if (!doll.backs.has(file)) {
     const image = new Image();
     image.src = `${DOLL_BASE}avatar/${file}`;
-    image.decode().then(() => dollDraw(), () => {});
+    // 還沒載完時場景蓋著遮罩；載失敗就收起遮罩、畫素色，再按一次那個背景才重抓（不然動畫每畫一格就重抓一次）
+    image.decode().then(() => dollDraw(), () => { image.failed = true; dollDraw(); });
     doll.backs.set(file, image);
   }
-  const image = doll.backs.get(file);
-  return image.complete && image.naturalWidth ? image : null;
+  const image = doll.backs.get(file), ok = image.complete && image.naturalWidth;
+  dollBusy(!ok && !image.failed, "back");
+  return ok ? image : null;
 }
 function dollRenderBacks() {
   const backs = doll.index.backs || [];
   $("doll-backs").hidden = !backs.length;
   $("doll-backs").innerHTML = ["", ...backs].map((file, i) =>
-    `<button type="button" data-doll-back="${i}" aria-pressed="${i === doll.back}" title="${i ? `背景 ${i}` : "素色"}"${file ? ` style="background-image:url('${DOLL_BASE}avatar/${file}')"` : ""}>${i ? "" : "無"}</button>`).join("");
+    `<button type="button" data-doll-back="${i}" aria-pressed="${i === doll.back}" title="${i ? `背景 ${i}` : "素色"}"${file ? ` class="doll-wait" data-src="${DOLL_BASE}avatar/${file}"` : ""}>${i ? "" : "無"}</button>`).join("");
+  // 背景的小縮圖載好才換上，之前轉圈
+  for (const btn of $("doll-backs").querySelectorAll("[data-src]")) {
+    const src = btn.dataset.src;
+    dollSheet(src).finally(() => { btn.style.backgroundImage = `url('${src}')`; btn.classList.remove("doll-wait"); });
+  }
 }
 // ---- 鍵盤模式：用鍵盤實際控制畫布裡的角色
 // 地面在 y 252（每張背景的草地）；梯子、繩子是各背景量出來的位置，top/bottom 是梯子本身的上下端，碰到才爬得上去
@@ -6626,6 +6642,7 @@ function dollRenderWorn() {
   const worn = doll.index.cats.filter(([cat]) => doll.worn[cat]).map(([cat]) => doll.byId.get(doll.worn[cat]));
   $("doll-worn").hidden = !worn.length;
   $("doll-worn").innerHTML = worn.map((it) => `<div title="${esc(it.n)}">${dollIcon("icons", it.ic)}<b>${esc(it.n)}</b><button type="button" data-doll-off="${it.cat}" aria-label="脫掉${esc(it.n)}">✕</button></div>`).join("");
+  dollIconsLoad($("doll-worn"));
 }
 // 儲存格：預設都是什麼都沒穿的原始狀態；縮圖是存的時候拍的站姿
 const DOLL_SAVE_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 2.5h9l2 2v9h-11z"/><path d="M5 2.5v4h5v-4M5 13.5v-4h6v4"/></svg>';
@@ -6685,21 +6702,41 @@ function dollRenderCats() {
   const tabs = [["all", "全部"], ["hair", "髮型"], ["face", "臉型"], ...doll.index.cats.filter(([cat]) => doll.index.items[cat].length)];
   $("doll-cats").innerHTML = tabs.map(([cat, label]) => `<button role="tab" type="button" data-doll-cat="${cat}" aria-selected="${cat === doll.cat}">${esc(label)}</button>`).join("");
 }
-// 圖示、縮圖的圖集切成一段一段的 WebP（avatar.json 的 sheet 是一段幾格），lazy 的先不放圖，
+// 圖示、縮圖的圖集切成一段一段的 WebP（avatar.json 的 sheet 是一段幾格），清單裡的先不放圖，
 // 捲到看得見才由 dollIconSeen 補上：上萬格的清單只載捲到的那幾段。沒有 sheet（舊資料）就讀整張 PNG
-function dollIcon(sheet, ic, lazy = false) {
+// 清單的捲到附近才由 dollIconSeen 開始載，其他的放進頁面後呼叫 dollIconsLoad；開始載到那段圖集載好（或載失敗）之間轉圈（doll-wait）。
+// 還沒捲到的上萬格不轉，免得整串清單都在跑動畫
+function dollIcon(sheet, ic, cls = "") {
   if (ic == null) return "<i></i>";
   const per = doll.index?.sheet || 0, at = per ? ic % per : ic;
-  const bg = `url(${DOLL_BASE}avatar/${per ? `${sheet}.${Math.floor(ic / per)}.webp` : `${sheet}.png`}) -${at % DOLL_COLS * DOLL_CELL}px -${Math.floor(at / DOLL_COLS) * DOLL_CELL}px`;
-  return lazy ? `<i data-bg="${bg}"></i>` : `<i style="background:${bg}"></i>`;
+  const src = `${DOLL_BASE}avatar/${per ? `${sheet}.${Math.floor(ic / per)}.webp` : `${sheet}.png`}`;
+  const bg = `url(${src}) -${at % DOLL_COLS * DOLL_CELL}px -${Math.floor(at / DOLL_COLS) * DOLL_CELL}px`;
+  return `<i${cls ? ` class="${cls}"` : ""} data-src="${src}" data-bg="${bg}"></i>`;
 }
+const dollSheets = new Map();
+function dollSheet(src) {
+  if (!dollSheets.has(src)) {
+    const image = new Image();
+    image.src = src;
+    dollSheets.set(src, image.decode().catch(() => dollSheets.delete(src)));   // 失敗的下次重抓
+  }
+  return dollSheets.get(src);
+}
+function dollIconLoad(icon) {
+  const { src, bg } = icon.dataset;
+  if (!bg) return;
+  delete icon.dataset.src;
+  delete icon.dataset.bg;
+  icon.style.background = bg;
+  icon.classList.add("doll-wait");
+  dollSheet(src).finally(() => icon.classList.remove("doll-wait"));
+}
+const dollIconsLoad = (root) => { for (const icon of root.querySelectorAll("i[data-bg]")) dollIconLoad(icon); };
 const dollIconSeen = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     if (!entry.isIntersecting) continue;
-    const icon = entry.target;
-    icon.style.background = icon.dataset.bg;
-    delete icon.dataset.bg;
-    dollIconSeen.unobserve(icon);
+    dollIconLoad(entry.target);
+    dollIconSeen.unobserve(entry.target);
   }
 }, { root: $("doll-grid"), rootMargin: "400px 0px" });
 // 時裝限定性別跟遊戲一樣看編號的千位數：0 限男、1 限女，其他男女都能穿（客戶端沒有另外的欄位）
@@ -6723,10 +6760,10 @@ function dollRenderGrid() {
   const tint = { hair: dollColorOf("hair", doll.hair), face: dollColorOf("face", doll.face) };
   const styleCell = (kind, s) => {
     const ids = Object.values(s.c), color = s.c[tint[kind]] != null ? tint[kind] : Object.keys(s.c)[0], mix = doll.mix[kind];
-    const over = mix != null && mix !== Number(color) && s.c[mix] != null ? dollIcon(kind + mix, s.ic, true).replace("<i ", '<i class="doll-mix" ') : "";
-    return `<button type="button" data-doll-style="${ids[0]}" data-doll-kind="${kind}"${ids.includes(doll[kind]) ? ' class="on"' : ""}>${dollSex(ids[0], kind)}<span class="doll-ic">${dollIcon(kind + color, s.ic, true)}${over}</span><b>${esc(s.n)}</b></button>`;
+    const over = mix != null && mix !== Number(color) && s.c[mix] != null ? dollIcon(kind + mix, s.ic, "doll-mix") : "";
+    return `<button type="button" data-doll-style="${ids[0]}" data-doll-kind="${kind}"${ids.includes(doll[kind]) ? ' class="on"' : ""}>${dollSex(ids[0], kind)}<span class="doll-ic">${dollIcon(kind + color, s.ic)}${over}</span><b>${esc(s.n)}</b></button>`;
   };
-  const itemCell = (it, c = cat) => `<button type="button" data-doll-item="${it.id}"${doll.worn[c] === it.id ? ' class="on"' : ""}>${dollSex(it.id)}${dollIcon("icons", it.ic, true)}<b>${esc(it.n)}</b></button>`;
+  const itemCell = (it, c = cat) => `<button type="button" data-doll-item="${it.id}"${doll.worn[c] === it.id ? ' class="on"' : ""}>${dollSex(it.id)}${dollIcon("icons", it.ic)}<b>${esc(it.n)}</b></button>`;
   let cells, total;
   if (cat === "all") {
     // 全部：髮型、臉型，再接著各類時裝（不含膚色）
@@ -6806,13 +6843,17 @@ function dollRenderPalette() {
   html.push(`<section class="doll-colors"><div class="doll-pal-title">膚色</div><div class="chips">${doll.index.skins.map((s) =>
     `<button type="button" data-doll-skin="${s.id}"${s.id === doll.skin ? ' class="on"' : ""}><i class="doll-swatch" style="background:linear-gradient(135deg, ${skin(s.id)})"></i>${esc(s.n)}</button>`).join("")}</div></section>`);
   $("doll-palette-body").innerHTML = html.join("");
-  const img = $("doll-pal-img"), key = JSON.stringify(look);
+  const img = $("doll-pal-img"), key = JSON.stringify(look), box = img.parentElement;
+  if (img.dataset.look === key) return;
   img.dataset.look = key;
+  box.classList.add("doll-wait");           // 新的預覽畫好之前轉圈
+  const done = () => { if (img.dataset.look === key) box.classList.remove("doll-wait"); };
   dollPic(look).then((src) => {
     if (img.dataset.look !== key) return;    // 點太快的話只放最後那次
-    img.onload = () => { img.style.width = `${img.naturalWidth * 2}px`; };
+    img.onload = () => { img.style.width = `${img.naturalWidth * 2}px`; done(); };
+    img.onerror = done;
     img.src = src;
-  }, () => {});
+  }, done);
 }
 function dollWear(id) {
   const item = doll.byId.get(id), worn = doll.worn;
@@ -6998,6 +7039,7 @@ $("doll-backs").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-doll-back]");
   if (!btn) return;
   doll.back = Number(btn.dataset.dollBack);
+  for (const [file, image] of doll.backs) if (image.failed) doll.backs.delete(file);
   for (const b of $("doll-backs").querySelectorAll("[data-doll-back]")) b.setAttribute("aria-pressed", String(b === btn));
   dollSave();
   dollDraw();
@@ -7093,7 +7135,7 @@ async function lookApi(path, body = {}) {
 }
 function dollRankRender() {
   $("doll-rank-list").innerHTML = dollRank.list.map((c, i) =>
-    `<div class="doll-rank-row${c.character === dollRank.focus ? " on" : ""}"><div class="podium-doll">${RANK_DOLL}</div><b title="${esc(c.character)}">${esc(c.character)}</b>`
+    `<div class="doll-rank-row${c.character === dollRank.focus ? " on" : ""}">${c.look ? '<div class="podium-doll doll-wait"></div>' : `<div class="podium-doll">${RANK_DOLL}</div>`}<b title="${esc(c.character)}">${esc(c.character)}</b>`
     + `<button type="button" data-doll-rank-set="${i}">套用目前造型</button>`
     + `<button type="button" class="secondary" data-doll-rank-clear="${i}"${c.look ? "" : " hidden"}>拿掉</button></div>`).join("");
   dollRank.list.forEach((c, i) => { if (c.look) paintDoll($("doll-rank-list").children[i].querySelector(".podium-doll"), c.look); });
@@ -7236,11 +7278,17 @@ function rankPortrait(look, box) {
 function paintDoll(slot, look, box = DOLL_PORTRAIT) {
   const id = JSON.stringify(look);
   slot.dataset.look = id;
+  // 畫不出來（紙娃娃資料讀不到、拍出來是空的）就維持剪影；紙娃娃頁的對話框先放的是轉圈，換回剪影
+  const fail = () => {
+    if (slot.dataset.look === id && slot.classList.contains("doll-wait")) { slot.classList.remove("doll-wait"); slot.innerHTML = RANK_DOLL; }
+  };
   rankPortrait(look, box).then((src) => {
-    if (!src || slot.dataset.look !== id || !slot.isConnected) return;
+    if (!src) { fail(); return; }
+    if (slot.dataset.look !== id || !slot.isConnected) return;
     slot.innerHTML = `<img src="${src}" alt="">`;
     slot.classList.add("has-look");
-  }).catch(() => { /* 紙娃娃資料讀不到：維持剪影 */ });
+    slot.classList.remove("doll-wait");
+  }).catch(fail);
 }
 // 榜上有設造型的角色換成他的紙娃娃：頒獎台畫全身，名單畫頭像。名單很長，捲到看得見（或快看見）才畫，
 // 不然一開頁就要把幾十個人身上每一件的圖都抓下來
@@ -7430,6 +7478,7 @@ async function runwayOutfit(character) {
   $("runway-dlg-name").textContent = character;
   $("runway-dlg-sub").textContent = rankJoin(rankLv(person.level), person.job);
   $("runway-outfit").innerHTML = rows.join("");
+  dollIconsLoad($("runway-outfit"));
   $("runway-dlg").showModal();
 }
 // 整套換到紙娃娃上，切過去看。紙娃娃還沒開過時，頁籤一打開會讀存檔，所以先把這一套寫進存檔（儲存格、背景等其他設定照舊）
