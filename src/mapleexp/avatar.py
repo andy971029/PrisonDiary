@@ -4,7 +4,7 @@
 
 - 一個部位是 ``<動作>/<格>/<部位名>``，有 ``origin``（圖的錨點）、``map``（``navel``、``neck``、``brow``、``hand``
   這些骨架點，兩個部位共用同一點就對得起來）、``z``（圖層名稱）。部位也可能是 ``../../default/hair`` 這種連結。
-- 身體 ``00002xxx`` 與頭 ``00012xxx`` 是膚色；頭髮 ``0003xxxx``、``0004xxxx``；臉 ``0002xxxx`` 與臉飾只有 ``default``。
+- 身體 ``00002xxx`` 與頭 ``00012xxx`` 是膚色；頭髮 ``0003xxxx``、``0004xxxx``、``0006xxxx``；臉 ``0002xxxx``、``0005xxxx`` 與臉飾只有 ``default``。
 - 時裝武器多一層武器類型：``01702020/30/stand1/0/weapon``，``30`` 是單手劍的握法。
 - 有些時裝（不少披風）在 ``Character`` 只放一張 1×1 的空圖，真正的圖在 ``Effect/ItemEff``：
   ``1102513/effect/<動作>/<格>``，沒列的動作用 ``default``（背面用 ``backDefault``）。動畫有自己的每格毫秒，跟身體分開跑。
@@ -82,6 +82,16 @@ CATEGORIES = {
     "109": ("shield", "Shield", "盾牌"), "110": ("cape", "Cape", "披風"), "170": ("weapon", "Weapon", "武器"),
 }
 _COLOR_PREFIX = re.compile(r"^.{1,3}色")
+
+
+def is_face(item_id: int) -> bool:
+    """臉型編號：早期的 20000～29999 與後來的 50000～59999（膚色 00002xxx／00012xxx 不算）。"""
+    return 20000 <= item_id < 30000 or 50000 <= item_id < 60000
+
+
+def is_hair(item_id: int) -> bool:
+    """髮型編號：早期的 30000～49999 與後來的 60000～69999。"""
+    return 30000 <= item_id < 50000 or 60000 <= item_id < 70000
 
 
 def clean_z(z: Any) -> str:
@@ -231,9 +241,9 @@ def effect_meta(item_eff: dict, item: str) -> dict[str, list[int]]:
 def pack_key(item_id: int) -> str:
     """這件併進哪一包。GitHub Pages 一次同步上萬個小檔會卡住，所以併成幾十包；
     照類別與 ID 區段分，新增或改版一件只會動到那一包。時裝武器最大，再細切。"""
-    if item_id < 30000:
+    if item_id < 30000 or is_face(item_id):
         return "base"                       # 膚色、臉型都很小
-    if item_id < 50000:
+    if is_hair(item_id):
         return f"hair{item_id // 2000}"
     if item_id >= 1700000:
         return f"weapon{item_id // 200}"

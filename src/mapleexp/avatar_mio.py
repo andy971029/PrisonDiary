@@ -42,10 +42,10 @@ class Parts:
         return self.index[key]
 
 
-def _action(book: Any, parts: Parts) -> list[list[int]]:
+def _action(book: Any, parts: Parts, limit: int | None = None) -> list[list[int]]:
     frames = book.get("frames") if isinstance(book, dict) else None
     rows = []
-    for frame in frames or []:
+    for frame in (frames or [])[:limit]:
         effects = frame.get("effects") if isinstance(frame, dict) else None
         used = [i for layer in (effects or {}).values() if isinstance(layer, dict) and (i := parts.add(layer)) is not None]
         rows.append(used)
@@ -61,10 +61,10 @@ def collect_actions(books: dict, parts: Parts, actions: tuple[str, ...] = avatar
     return out
 
 
-def collect_default(books: dict, parts: Parts) -> dict[str, list[list[int]]]:
-    """臉、臉飾這種只有一張的：跟客戶端一樣輸出成一格的 ``default``。"""
-    rows = _action(books.get("default"), parts)
-    return {"default": rows[:1]} if rows else {}
+def collect_default(books: dict, parts: Parts, key: str = "default") -> dict[str, list[list[int]]]:
+    """臉、臉飾這種只有一張的：跟客戶端一樣輸出成一格的 ``default``；部分新臉型 io 的 ``default`` 是空的，改取 ``blink`` 第一格（睜眼）。"""
+    rows = _action(books.get(key), parts, limit=1)
+    return {"default": rows} if rows else {}
 
 
 def convert(item: dict) -> tuple[dict, Parts] | None:
@@ -80,7 +80,7 @@ def convert(item: dict) -> tuple[dict, Parts] | None:
                    if str(k) in known and isinstance(v, dict) and (a := collect_actions(v, parts))}
         data: dict = {"w": weapons} if weapons else {}
     elif group == "Face":
-        data = {"a": collect_default(books, parts)}
+        data = {"a": collect_default(books, parts) or collect_default(books, parts, "blink")}
     else:
         data = {"a": collect_actions(books, parts) or collect_default(books, parts)}
     if not parts.rows or not any(data.values()):
@@ -136,12 +136,14 @@ def merge_styles(styles: list[dict], extra: dict[int, str], key, color) -> tuple
     return added, fresh
 
 
-_FACE_COLOR_SUFFIX = re.compile(r"\s*[（(][^()（）]{0,4}色[^()（）]{0,2}[)）]\s*$")
+_FACE_COLOR_PREFIX = re.compile(r"^[^色]{1,3}色(?:眼睛|瞳)?")
+_FACE_COLOR_SUFFIX = re.compile(r"\s*[（(][^()（）]{0,5}色[^()（）]{0,3}[)）]?\s*$")
 
 
 def face_style_name(name: str) -> str:
-    """io 的臉型名稱帶顏色（``黑色很搶眼臉型``、``朦朧眼神整形(黑色瞳)``）：拿掉，同一款各色才是同一個名字。"""
-    return avatar.style_name(_FACE_COLOR_SUFFIX.sub("", name.strip())) or name.strip()
+    """io 的臉型名稱帶顏色（``黑色很搶眼臉型``、``黑色瞳得意臉型``、``朦朧眼神整形(黑色瞳)``）：拿掉，同一款各色才是同一個名字。"""
+    cleaned = _FACE_COLOR_SUFFIX.sub("", name.strip())
+    return _FACE_COLOR_PREFIX.sub("", cleaned, count=1).strip() or cleaned or name.strip()
 
 
 # ---------- 特效（ItemEff）----------

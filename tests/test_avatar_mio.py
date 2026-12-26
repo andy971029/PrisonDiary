@@ -61,6 +61,13 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(data["a"], {"default": [[0]]})
         self.assertEqual(len(parts.rows), 1)
 
+    def test_face_falls_back_to_blink_when_default_is_empty(self):
+        item = {"equipGroup": "Face", "frameBooks": {"default": {"frames": []}, "blink": book({"face": layer(PNG_B, position="face")}, {"face": layer(PNG_A)})}}
+        data, parts = avatar_mio.convert(item)
+        self.assertEqual(data["a"], {"default": [[0]]})
+        self.assertEqual(len(parts.rows), 1)
+        self.assertEqual(parts.rows[0]["png"], b"picture-b")
+
     def test_weapons_nest_under_their_type(self):
         item = {"equipGroup": "Weapon", "frameBooks": {},
                 "frameBooksPerWeaponType": {"33": {"stand1": book({"weapon": layer(position="weapon", hand=(3, 4))})},
@@ -99,8 +106,13 @@ class ConvertTest(unittest.TestCase):
 class FaceNameTest(unittest.TestCase):
     def test_color_words_come_off(self):
         self.assertEqual(avatar_mio.face_style_name("黑色很搶眼臉型"), "很搶眼臉型")
+        self.assertEqual(avatar_mio.face_style_name("黑色瞳得意臉型"), "得意臉型")
+        self.assertEqual(avatar_mio.face_style_name("黑色眼睛隨便少女臉型"), "隨便少女臉型")
+        self.assertEqual(avatar_mio.face_style_name("黑色眼睫毛臉型"), "眼睫毛臉型")
+        self.assertEqual(avatar_mio.face_style_name("黑色雙色瞳臉型"), "雙色瞳臉型")
         self.assertEqual(avatar_mio.face_style_name("朦朧眼神整形(黑色瞳)"), "朦朧眼神整形")
         self.assertEqual(avatar_mio.face_style_name("黑眼圈整型（藍色眼）"), "黑眼圈整型")
+        self.assertEqual(avatar_mio.face_style_name("全教會長臉型臉型(紫紅色眼睛"), "全教會長臉型臉型")
         self.assertEqual(avatar_mio.face_style_name("華麗機器人安柏"), "華麗機器人安柏")
 
 

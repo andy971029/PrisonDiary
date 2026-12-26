@@ -54,7 +54,7 @@ def missing_ids(listing: list[dict]) -> list[int]:
         item, kind = x.get("id"), (x.get("typeInfo") or {}).get("subCategory")
         if not isinstance(item, int) or item in have or not (x.get("name") or "").strip():
             continue
-        if (kind == "Hair" and 30000 <= item < 50000) or (kind == "Face" and 20000 <= item < 30000) or (
+        if (kind == "Hair" and avatar.is_hair(item)) or (kind == "Face" and avatar.is_face(item)) or (
                 x.get("isCash") and 1000000 <= item < 1800000 and f"{item:08d}"[1:4] in avatar.CATEGORIES):
             out.append(item)
     return sorted(out)

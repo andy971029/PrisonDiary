@@ -294,8 +294,8 @@ def main() -> int:
     def of_kind(prefixes: tuple[str, ...]) -> list[int]:
         return [int(n) for n in assets if n.startswith(prefixes) and name_of(int(n))]
 
-    hair_ids = [i for i in of_kind(("0003", "0004")) if emit(i, "Hair", assets[f"{i:08d}"])]
-    face_ids = [i for i in of_kind(("0002",)) if "default" in assets[f"{i:08d}"] and emit(i, "Face", assets[f"{i:08d}"])]
+    hair_ids = [i for i in of_kind(("0003", "0004", "0006")) if emit(i, "Hair", assets[f"{i:08d}"])]
+    face_ids = [i for i in of_kind(("0002", "0005")) if "default" in assets[f"{i:08d}"] and emit(i, "Face", assets[f"{i:08d}"])]
     hair = avatar.hair_styles(hair_ids, name_of)
     face = avatar.face_styles(face_ids, name_of)
 

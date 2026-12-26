@@ -136,9 +136,12 @@ def hair_thumb(books: dict):
 
 
 def face_thumb(books: dict) -> bytes | None:
-    frames = (books.get("default") or {}).get("frames") or [{}]
-    layer = (frames[0].get("effects") or {}).get("face")
-    return base64.b64decode(layer["image"]) if isinstance(layer, dict) and layer.get("image") else None
+    for key in ("default", "blink"):
+        frames = (books.get(key) or {}).get("frames") or [{}]
+        layer = (frames[0].get("effects") or {}).get("face")
+        if isinstance(layer, dict) and layer.get("image"):
+            return base64.b64decode(layer["image"])
+    return None
 
 
 def build_one(path: str) -> tuple | None:
@@ -181,9 +184,9 @@ def build_one(path: str) -> tuple | None:
     buffer = io.BytesIO()
     sheet.save(buffer, "WEBP", lossless=True, quality=100, method=4)
     books = item.get("frameBooks") or {}
-    if item_id < 30000:
+    if avatar.is_face(item_id):
         picture = face_thumb(books)
-    elif item_id < 50000:
+    elif avatar.is_hair(item_id):
         picture = hair_thumb(books)
     else:
         picture = avatar_mio.icon_png(item)
@@ -223,8 +226,8 @@ def build(region: str, version: str, workers: int) -> int:
                 continue
             packs.setdefault(pack_key(item_id), []).append((item_id, body, webp))
             total += len(body) + len(webp)
-            if item_id < 50000:
-                kind = "face" if item_id < 30000 else "hair"
+            if avatar.is_face(item_id) or avatar.is_hair(item_id):
+                kind = "face" if avatar.is_face(item_id) else "hair"
                 entry = {"n": avatar.style_name(name) if kind == "hair" else avatar_mio.face_style_name(name)}
                 if picture:
                     entry["t"] = len(thumbs)
@@ -320,8 +323,8 @@ def placeholders(region: str, version: str) -> int:
         name = (listing.get(item_id, {}).get("name") or "").strip()
         if not name:
             continue
-        if item_id < 50000:
-            kind = "face" if item_id < 30000 else "hair"
+        if avatar.is_face(item_id) or avatar.is_hair(item_id):
+            kind = "face" if avatar.is_face(item_id) else "hair"
             label = avatar.style_name(name) if kind == "hair" else avatar_mio.face_style_name(name)
             catalog[kind][str(item_id)] = {"n": label, "t": spots[why][1], "x": why}
         else:
@@ -349,20 +352,26 @@ STATE = MIO / "merged.json"
 SHEET = 448                     # 切段的格數：8 列（288 像素高），一段 WebP 一兩百 KB
 
 
+def _split_one(png_str: str) -> None:
+    from PIL import Image
+
+    png = Path(png_str)
+    height = SHEET // COLS * CELL
+    for stale in DIR.glob(f"{png.stem}.*.webp"):
+        stale.unlink()
+    sheet = Image.open(png).convert("RGBA")
+    for part in range(-(-sheet.height // height)):
+        sheet.crop((0, part * height, sheet.width, min(sheet.height, (part + 1) * height))).save(
+            DIR / f"{png.stem}.{part}.webp", "WEBP", lossless=True, quality=100, method=6)
+
+
 def split_sheets(index: dict) -> None:
     """圖示與髮型、臉型縮圖的整張 PNG 切成一段段 WebP（``icons.3.webp``：第 3 段，``SHEET`` 格一段），
     ``avatar.json`` 記 ``sheet``。網頁清單只載捲到的那幾段，不用先等整張幾 MB 的圖；整張 PNG 留在 repo
     給下次合併用，不發布（``publish_avatar.py`` 跳過 PNG）。"""
-    from PIL import Image
-
-    height = SHEET // COLS * CELL
-    for png in sorted(DIR.glob("*.png")):
-        for stale in DIR.glob(f"{png.stem}.*.webp"):
-            stale.unlink()
-        sheet = Image.open(png).convert("RGBA")
-        for part in range(-(-sheet.height // height)):
-            sheet.crop((0, part * height, sheet.width, min(sheet.height, (part + 1) * height))).save(
-                DIR / f"{png.stem}.{part}.webp", "WEBP", lossless=True, quality=100, method=6)
+    pngs = [str(p) for p in sorted(DIR.glob("*.png"))]
+    with ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) - 1)) as pool:
+        list(pool.map(_split_one, pngs))
     index["sheet"] = SHEET
 
 
