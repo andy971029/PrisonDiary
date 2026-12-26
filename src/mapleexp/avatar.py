@@ -4,7 +4,7 @@
 
 - 一個部位是 ``<動作>/<格>/<部位名>``，有 ``origin``（圖的錨點）、``map``（``navel``、``neck``、``brow``、``hand``
   這些骨架點，兩個部位共用同一點就對得起來）、``z``（圖層名稱）。部位也可能是 ``../../default/hair`` 這種連結。
-- 身體 ``00002xxx`` 與頭 ``00012xxx`` 是膚色；頭髮 ``0003xxxx``、``0004xxxx``、``0006xxxx``；臉 ``0002xxxx``、``0005xxxx`` 與臉飾只有 ``default``。
+- 身體 ``00002xxx`` 與頭 ``00012xxx`` 是膚色；頭髮 ``0003xxxx``、``0004xxxx``、``0006xxxx``、``0007xxxx``；臉 ``0002xxxx``、``0005xxxx``、``0008xxxx`` 與臉飾只有 ``default``。
 - 時裝武器多一層武器類型：``01702020/30/stand1/0/weapon``，``30`` 是單手劍的握法。
 - 有些時裝（不少披風）在 ``Character`` 只放一張 1×1 的空圖，真正的圖在 ``Effect/ItemEff``：
   ``1102513/effect/<動作>/<格>``，沒列的動作用 ``default``（背面用 ``backDefault``）。動畫有自己的每格毫秒，跟身體分開跑。
@@ -53,22 +53,22 @@ MAX_LINK_HOPS = 8
 # 背面（爬梯子、繩子）的部位都是 back 開頭，zmap 本來就排在身體後面：有些時裝正面的格子也混了 backCap 等（垂在腦後、身後的部分），照這個順序就畫在身體後面
 ORDER = """
 characterStart itemEffectBelow backTamingMobMid backMobEquipUnderSaddle backSaddle backMobEquipMid backTamingMobFront backMobEquipFront mobEquipRear
-tamingMobRear saddleRear backWeaponEffectUnder backWeapon backHairBelowHead backShieldBelowBody backMailChestAccessory backCapAccessory
-backAccessoryFace backAccessoryEar backBody backGlove backGloveWrist backWeaponOverGlove backMailChestBelowPants backPantsBelowShoes
+tamingMobRear saddleRear backWeaponEffectUnder backWeapon backWeaponEffectOver backHairBelowHead backShieldBelowBody backMailChestAccessory backCapAccessory
+backAccessoryFace backAccessoryEar backBody backGlove backGloveWrist backWeaponOverGloveEffectUnder backWeaponOverGlove backWeaponOverGloveEffectOver backMailChestBelowPants backPantsBelowShoes
 backShoesBelowPants backPants backShoes backPantsOverShoesBelowMailChest backMailChest backPantsOverMailChest backMailChestOverPants backHead
 backAccessoryFaceOverHead backAccessoryOverHead backMailChestOverHead backCape backHairBelowCap backHairBelowCapNarrow backHairBelowCapWide
-backWeaponOverHead backCap backHair backCapOverHair backShield backWeaponOverShield backWing backHairOverCape weaponBelowBodyEffectUnder
-weaponBelowBody hairBelowBody capeUnderBody capeBelowBody shieldBelowBody capAccessoryBelowBody capBelowBody gloveBelowBody gloveWristBelowBody
+backWeaponOverHeadEffectUnder backWeaponOverHead backWeaponOverHeadEffectOver backCap backHair backCapOverHair backShield backWeaponOverShieldEffectUnder backWeaponOverShield backWeaponOverShieldEffectOver backWing backHairOverCape weaponBelowBodyEffectUnder
+weaponBelowBody weaponBelowBodyEffectOver hairBelowBody capeUnderBody capeBelowBody shieldBelowBody capAccessoryBelowBody capBelowBody gloveBelowBody gloveWristBelowBody
 mailChestBelowBody body gloveOverBody capeOverBody mailChestBelowPants pantsBelowShoes shoes pants mailChestOverPants shoesOverPants
-pantsOverShoesBelowMailChest shoesTop mailChest mail pantsOverMailChest mailChestOverHighest gloveWristOverBody mailChestTop weaponOverBodyEffectUnder
-weaponOverBody armBelowHead mailArmBelowHead armBelowHeadOverMailChest gloveBelowHead mailArmBelowHeadOverMailChest gloveWristBelowHead
-weaponOverArmBelowHead shield weaponEffectUnder weapon arm hand glove mailArm gloveWrist cape capeBelowHead capBelowHead head hairShade
+pantsOverShoesBelowMailChest shoesTop mailChest mail pantsOverMailChest mailChestOverHighest gloveWristOverBody mailChestTop capeBelowWeapon weaponOverBodyEffectUnder
+weaponOverBody weaponOverBodyEffectOver armBelowHead mailArmBelowHead armBelowHeadOverMailChest gloveBelowHead mailArmBelowHeadOverMailChest gloveWristBelowHead
+weaponOverArmBelowHeadEffectUnder weaponOverArmBelowHead weaponOverArmBelowHeadEffectOver shield weaponEffectUnder weapon weaponEffectOver arm hand glove mailArm gloveWrist cape capeBelowHead capBelowHead head hairShade
 accessoryFaceBelowFace accessoryEyeBelowFace face accessoryFaceOverFaceBelowCap capBelowAccessory accessoryEar capAccessoryBelowAccFace accessoryFace
-accessoryEyeShadow accessoryEye capBelowHair hair cap capAccessory accessoryFaceOverCap accessoryEyeOverCap hairOverHead accessoryEarOverHair
-capOverHair shieldBelowArm weaponBelowArmEffectUnder weaponBelowArm armOverHairBelowWeapon mailArmOverHairBelowWeapon armOverHair
-weaponOverGloveBelowMailArm gloveBelowMailArm mailArmOverHair gloveWristBelowMailArm capeWeapon capeOverWepon weaponOverArm handBelowWeapon
-gloveBelowWeapon gloveWristBelowWeapon shieldOverHair weaponBelowHand weaponOverHand handOverHair gloveOverHair gloveWristOverHair
-weaponOverGloveEffectUnder weaponOverGlove capeOverHead capeOverFace weaponWristOverGloveEffectUnder weaponWristOverGlove emotionOverBody
+accessoryEyeShadow accessoryEye capBelowHair hair cap capAccessory accessoryFaceOverCap accessoryEyeOverCap hairOverHead accessoryOverHair accessoryEarOverHair
+capOverHair accessoryEyeOverCapOverHair shieldBelowArm weaponBelowArmEffectUnder weaponBelowArm weaponBelowArmEffectOver armOverHairBelowWeapon mailArmOverHairBelowWeapon armOverHair
+weaponOverGloveBelowMailArm gloveBelowMailArm mailArmOverHair capeOverArm gloveWristBelowMailArm capeWeapon capeOverWepon weaponOverArmEffectUnder weaponOverArm weaponOverArmEffectOver handBelowWeapon
+gloveBelowWeapon gloveWristBelowWeapon shieldOverHair weaponBelowHand weaponOverHandEffectUnder weaponOverHand weaponOverHandEffectOver handOverHair gloveOverHair gloveWristOverHair
+weaponOverGloveEffectUnder weaponOverGlove weaponOverGloveEffectOver capeOverHead capeOverFace weaponWristOverGloveEffectUnder weaponWristOverGlove capOverHand weaponWristOverGloveEffectOver emotionOverBody
 backSaddleFront saddleMid tamingMobMid mobEquipUnderSaddle saddleFront mobEquipMid tamingMobFront mobEquipFront itemEffectOver characterEnd
 """.split()
 _RANK = set(ORDER)
@@ -82,16 +82,56 @@ CATEGORIES = {
     "109": ("shield", "Shield", "盾牌"), "110": ("cape", "Cape", "披風"), "170": ("weapon", "Weapon", "武器"),
 }
 _COLOR_PREFIX = re.compile(r"^.{1,3}色")
+_FACE_COLOR_PREFIX = re.compile(r"^[^色]{1,3}色(?:眼睛|瞳)?")
+_FACE_COLOR_SUFFIX = re.compile(r"\s*[（(][^()（）]{0,5}色[^()（）]{0,3}[)）]?\s*$")
+_TINY = 2   # 寬高都不超過這個的圖當成空圖（真正的圖在 ItemEff）
+
+
+def is_blank(sizes: list[tuple[int, int]]) -> bool:
+    """每張圖都是 1×1 這種空圖（真正的圖放在 ItemEff 或透明道具）。"""
+    return all(w <= _TINY and h <= _TINY for w, h in sizes)
+
+
+def face_style_name(name: str) -> str:
+    """臉型名稱帶顏色（``黑色很搶眼臉型``、``黑色瞳得意臉型``、``朦朧眼神整形(黑色瞳)``）：拿掉，同一款各色才是同一個名字。"""
+    cleaned = _FACE_COLOR_SUFFIX.sub("", name.strip())
+    return _FACE_COLOR_PREFIX.sub("", cleaned, count=1).strip() or cleaned or name.strip()
+
+
+def merge_styles(styles: list[dict], extra: dict[int, str], key, color) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """把補充來源的髮型／臉型 ``{ID: 名稱}`` 併進客戶端的款式表（就地改 *styles*）。
+
+    同一款（*key* 相同）的就加顏色，客戶端已有的顏色不動；新的款式接在後面，``ic`` 先放 None，叫用端排好縮圖再填。
+    回傳 ``(加到舊款的 [(款式序號, ID)], 新款的 [(款式序號, ID)])``。"""
+    where = {}
+    for index, style in enumerate(styles):
+        for item in style["c"].values():
+            where.setdefault(key(int(item)), index)
+    added, fresh = [], []
+    for item in sorted(extra):
+        k, c = key(item), str(color(item))
+        if k in where:
+            style = styles[where[k]]
+            if c in style["c"]:
+                continue
+            style["c"][c] = item
+            style["c"] = dict(sorted(style["c"].items(), key=lambda kv: int(kv[0])))
+            (fresh if style.get("ic") is None else added).append((where[k], item))
+        else:
+            where[k] = len(styles)
+            styles.append({"n": extra[item], "c": {c: item}, "ic": None})
+            fresh.append((where[k], item))
+    return added, fresh
 
 
 def is_face(item_id: int) -> bool:
-    """臉型編號：早期的 20000～29999 與後來的 50000～59999（膚色 00002xxx／00012xxx 不算）。"""
-    return 20000 <= item_id < 30000 or 50000 <= item_id < 60000
+    """臉型編號：20000～29999、50000～59999 與 80000～89999（膚色 00002xxx／00012xxx 不算）。"""
+    return 20000 <= item_id < 30000 or 50000 <= item_id < 60000 or 80000 <= item_id < 90000
 
 
 def is_hair(item_id: int) -> bool:
-    """髮型編號：早期的 30000～49999 與後來的 60000～69999。"""
-    return 30000 <= item_id < 50000 or 60000 <= item_id < 70000
+    """髮型編號：30000～49999 與 60000～79999。"""
+    return 30000 <= item_id < 50000 or 60000 <= item_id < 80000
 
 
 def clean_z(z: Any) -> str:

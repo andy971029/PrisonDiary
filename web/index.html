@@ -1387,7 +1387,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.15</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.68.0</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1917,6 +1917,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.68.0", "date": "2026-12-27", "notes": ["紙娃娃改由台版正服（V284）直接匯入，補齊近 28 個改版新增的時裝、髮型與臉型（共 13,386 件時裝、2,380 款髮型、1,576 款臉型，包含蘿米全套等新外觀）。", "原本沒有圖、只顯示「?」或「404」底圖的項目已全數補回實圖或移除。", "所有帶特效的時裝（翅膀、光環、跟隨小物件等，共 1,610 件）全面升級為官方動作定位與前後圖層。"]},
   {"v": "0.67.15", "date": "2026-12-26", "notes": ["紙娃娃補齊台版（TWMS 256）全部的新一批髮型與臉型（髮型 +294 款、臉型 +420 款）。", "修正部分臉型名稱多出「瞳」或「眼睛」字樣的問題。"]},
   {"v": "0.67.14", "date": "2026-12-26", "notes": ["任務圖鑑多一欄「交任務」，直接列出要把任務交給哪個 NPC，原本寫在接任務旁邊的「交給 某某」拿掉了。"]},
   {"v": "0.67.13", "date": "2026-12-26", "notes": ["任務圖鑑：「接任務」那格會多標一行「交給 某某」，交任務的不是同一個 NPC 時看得出來。", "用 NPC 名字搜尋任務時，從他那裡接的任務排在前面，要交給他的排在後面。"]},
@@ -6142,15 +6143,15 @@ function dollIndex() {
   return doll.loading;
 }
 // 同名的重複版本：同一分類（髮型、臉型或時裝的部位）、同名、同性別（限男／限女）的只在清單留一件，
-// 有不限性別的版本就整組只留一件（男女都穿得了），依序挑有圖的、不限性別的、客戶端的（不是 maplestory.io 補的 mio- 包）、
+// 有不限性別的版本就整組只留一件（男女都穿得了），依序挑有圖的、不限性別的、客戶端的（不是正服 WZ 補的 wz- 包）、
 // 編號最小的（最早那件）；
-// 客戶端已經有同名、同性別（或不限性別）的，io 補的也藏。男版、女版分開的照留。只是不列出來，
+// 客戶端已經有同名、同性別（或不限性別）的，正服補的也藏。男版、女版分開的照留。只是不列出來，
 // 存檔、儲存格、排行榜上穿著被藏起來的那件照樣畫得出來。回傳要藏的款式／時裝物件
 function dollDuplicates(index) {
   const hide = new Set(), groups = new Map();
   const norm = (n) => String(n).replace(/\s+/g, "");
   const ids = (kind, x) => kind === "hair" || kind === "face" ? Object.values(x.c) : [x.id];
-  const isIo = (kind, x) => ids(kind, x).every((id) => String(doll.where.get(id)?.pack || "").startsWith("mio-"));
+  const isIo = (kind, x) => ids(kind, x).every((id) => /^(mio|wz)-/.test(doll.where.get(id)?.pack || ""));
   const drawn = (kind, x) => ids(kind, x).some((id) => !doll.blank.has(id));
   const sexOf = (kind, x) => {
     const id = ids(kind, x)[0];
@@ -6752,8 +6753,8 @@ const dollIconSeen = new IntersectionObserver((entries) => {
 // 時裝限定性別跟遊戲一樣看編號的千位數：0 限男、1 限女，其他男女都能穿（客戶端沒有另外的欄位）
 // 髮型、臉型客戶端沒有性別資料，照 maplestory.io（台版）每段編號的 requiredGender；最早那批（髮型 30、31、40、41，臉型 20、21）不限。
 // 臉型 26、27 它標反了：26 是 25 的女版（亞當／夏娃、俏魔女、蘿莉），27 是 28 的男版（碳酸少年／少女），照名字改過來
-const DOLL_STYLE_SEX = { hair: { 33: 0, 35: 0, 36: 0, 43: 0, 45: 0, 46: 0, 63: 0, 34: 1, 37: 1, 38: 1, 44: 1, 47: 1, 48: 1, 64: 1, 68: 1 },
-  face: { 23: 0, 25: 0, 27: 0, 53: 0, 55: 0, 56: 0, 24: 1, 26: 1, 28: 1, 54: 1 } };
+const DOLL_STYLE_SEX = { hair: { 33: 0, 35: 0, 36: 0, 43: 0, 45: 0, 46: 0, 63: 0, 65: 0, 66: 0, 70: 0, 34: 1, 37: 1, 38: 1, 44: 1, 47: 1, 48: 1, 64: 1, 67: 1, 68: 1, 71: 1 },
+  face: { 23: 0, 25: 0, 27: 0, 53: 0, 55: 0, 56: 0, 80: 0, 24: 1, 26: 1, 28: 1, 54: 1, 57: 1, 58: 1, 81: 1 } };
 const dollSexOf = (id, kind) => kind ? DOLL_STYLE_SEX[kind][Math.floor(id / 1000)] : Math.floor(id / 1000) % 10;
 // 列表只留那個性別能用的（限那性別的加上不限的）；doll.sex 是 null 就全列
 const dollSexOk = (id, kind) => { const sex = dollSexOf(id, kind); return doll.sex == null || (sex !== 0 && sex !== 1) || sex === doll.sex; };

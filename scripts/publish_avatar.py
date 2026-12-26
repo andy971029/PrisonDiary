@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import stat
@@ -42,6 +43,9 @@ def remote_url() -> str:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--clean", action="store_true", help="不保留上一版的舊 .bin 包（整批切換分包方式時避免超出 GitHub Pages 容量）")
+    args = parser.parse_args()
     if not (WEB / "avatar.json").is_file() or not (WEB / "avatar").is_dir():
         print("web/avatar.json 或 web/avatar/ 不在，先跑 scripts/export_avatar.py", file=sys.stderr)
         return 1
@@ -49,7 +53,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         site = Path(tmp) / "site"
         keep: set[str] = set()
-        if subprocess.run(["git", "clone", "--depth", "1", "--quiet", url, str(site)], capture_output=True).returncode == 0:
+        if not args.clean and subprocess.run(["git", "clone", "--depth", "1", "--quiet", url, str(site)], capture_output=True).returncode == 0:
             keep = {p.name for p in (site / "avatar").glob("*.bin")} if (site / "avatar").is_dir() else set()
             shutil.rmtree(site / ".git", onexc=force_remove)
         else:

@@ -251,8 +251,8 @@ def main() -> int:
     if effects is None:
         print("找不到 Effect/ItemEff，圖放在特效裡的時裝（不少披風）會是空的", file=sys.stderr)
     DIR.mkdir(exist_ok=True)
-    for stale in DIR.iterdir():                     # 下架的時裝不要留著；mio- 開頭的是從 maplestory.io 補的，留著等最後併回去
-        if not stale.name.startswith("mio-"):
+    for stale in DIR.iterdir():                     # 下架的時裝不要留著；wz- 開頭的是正服補充包，留著等最後併回去
+        if not stale.name.startswith("wz-"):
             stale.unlink()
 
     unknown: dict[str, int] = {}
@@ -294,8 +294,8 @@ def main() -> int:
     def of_kind(prefixes: tuple[str, ...]) -> list[int]:
         return [int(n) for n in assets if n.startswith(prefixes) and name_of(int(n))]
 
-    hair_ids = [i for i in of_kind(("0003", "0004", "0006")) if emit(i, "Hair", assets[f"{i:08d}"])]
-    face_ids = [i for i in of_kind(("0002", "0005")) if "default" in assets[f"{i:08d}"] and emit(i, "Face", assets[f"{i:08d}"])]
+    hair_ids = [i for i in of_kind(("0003", "0004", "0006", "0007")) if emit(i, "Hair", assets[f"{i:08d}"])]
+    face_ids = [i for i in of_kind(("0002", "0005", "0008")) if "default" in assets[f"{i:08d}"] and emit(i, "Face", assets[f"{i:08d}"])]
     hair = avatar.hair_styles(hair_ids, name_of)
     face = avatar.face_styles(face_ids, name_of)
 
@@ -344,9 +344,9 @@ def main() -> int:
           f"{DIR.relative_to(ROOT)}/: {written} 件併成 {len(index)} 包，{total / 1048576:.0f} MB")
     if unknown:
         print(f"這些圖層不在 avatar.ORDER 裡，先畫在最上層，請補進去：{unknown}", file=sys.stderr)
-    # 客戶端沒有、從 maplestory.io 補的時裝（web/avatar-mio/）併回去，客戶端有的那件以客戶端為準
-    import import_avatar_mio
-    return import_avatar_mio.merge()
+    # 客戶端沒有、從正服 WZ 補的時裝（web/avatar-wz/）併回去，客戶端有的那件以客戶端為準
+    import import_avatar_wz
+    return import_avatar_wz.merge()
 
 
 if __name__ == "__main__":

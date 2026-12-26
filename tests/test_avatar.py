@@ -139,10 +139,10 @@ class Collect(unittest.TestCase):
         self.assertNotEqual(avatar.pack_key(1702000), avatar.pack_key(1702200))
 
     def test_face_and_hair_id_ranges(self):
-        for face_id in (20000, 28899, 50032, 56853):
+        for face_id in (20000, 28899, 50032, 58899, 80000, 81020):
             self.assertTrue(avatar.is_face(face_id))
             self.assertFalse(avatar.is_hair(face_id))
-        for hair_id in (30000, 48997, 60037, 68997):
+        for hair_id in (30000, 48997, 60037, 68997, 70000, 71500):
             self.assertTrue(avatar.is_hair(hair_id))
             self.assertFalse(avatar.is_face(hair_id))
         for other_id in (2000, 12000, 1000000, 2040000):
@@ -190,6 +190,32 @@ class Styles(unittest.TestCase):
     def test_face_color_is_the_hundreds_digit(self):
         out = avatar.face_styles([20000, 20100, 21000], self.NAMES.get)
         self.assertEqual(out, [{"n": "挑戰的臉型", "c": {0: 20000, 1: 20100}}, {"n": "挑戰的臉型", "c": {0: 21000}}])
+
+    def test_face_style_name_strips_color_words(self):
+        self.assertEqual(avatar.face_style_name("黑色很搶眼臉型"), "很搶眼臉型")
+        self.assertEqual(avatar.face_style_name("黑色瞳得意臉型"), "得意臉型")
+        self.assertEqual(avatar.face_style_name("黑色眼睛隨便少女臉型"), "隨便少女臉型")
+        self.assertEqual(avatar.face_style_name("黑色眼睫毛臉型"), "眼睫毛臉型")
+        self.assertEqual(avatar.face_style_name("黑色雙色瞳臉型"), "雙色瞳臉型")
+        self.assertEqual(avatar.face_style_name("朦朧眼神整形(黑色瞳)"), "朦朧眼神整形")
+        self.assertEqual(avatar.face_style_name("黑眼圈整型（藍色眼）"), "黑眼圈整型")
+        self.assertEqual(avatar.face_style_name("全教會長臉型臉型(紫紅色眼睛"), "全教會長臉型臉型")
+        self.assertEqual(avatar.face_style_name("華麗機器人安柏"), "華麗機器人安柏")
+
+    def test_merge_styles_and_is_blank(self):
+        self.assertTrue(avatar.is_blank([(1, 1), (2, 1)]))
+        self.assertFalse(avatar.is_blank([(1, 1), (30, 40)]))
+        styles = [{"n": "基本造型", "c": {"0": 30000}, "ic": 0}]
+        added, fresh = avatar.merge_styles(
+            styles,
+            {30001: "x", 30002: "y", 30105: "羽翼造型", 30107: "z"},
+            lambda i: i // 10,
+            lambda i: i % 10,
+        )
+        self.assertEqual(added, [(0, 30001), (0, 30002)])
+        self.assertEqual(fresh, [(1, 30105), (1, 30107)])
+        self.assertEqual(styles[0]["c"], {"0": 30000, "1": 30001, "2": 30002})
+        self.assertEqual(styles[1], {"n": "羽翼造型", "c": {"5": 30105, "7": 30107}, "ic": None})
 
 
 if __name__ == "__main__":
