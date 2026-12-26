@@ -1387,7 +1387,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.12</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.67.13</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1917,6 +1917,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.67.13", "date": "2026-12-26", "notes": ["任務圖鑑：「接任務」那格會多標一行「交給 某某」，交任務的不是同一個 NPC 時看得出來。", "用 NPC 名字搜尋任務時，從他那裡接的任務排在前面，要交給他的排在後面。"]},
   {"v": "0.67.12", "date": "2026-12-25", "notes": ["紙娃娃：還沒載好的圖示、背景縮圖、調色盤預覽和排行榜造型，會先顯示跟其他頁一樣的轉圈圈，載好才換上圖。", "紙娃娃右邊的場景在背景圖還沒載完之前，也會蓋上「載入中」遮罩。"]},
   {"v": "0.67.11", "date": "2026-12-23", "notes": ["排行榜與紀錄上傳的伺服器換了新網址。如果排行榜連不上，重新整理網頁就好。"]},
   {"v": "0.67.10", "date": "2026-12-23", "notes": ["炎魔小工具：隊友打完的小勾移到區域號碼旁邊，不再跟鑰匙、卷軸擠在一起。"]},
@@ -5079,8 +5080,11 @@ function makeTable(key, cols, detail, filter, defaultSort, unit, opts = {}) {
       th.textContent = cols[i].label + (on ? (st.sort.dir > 0 ? " ▲" : " ▼") : "");
       th.setAttribute("aria-sort", on ? (st.sort.dir > 0 ? "ascending" : "descending") : "none");
     });
-    const { rows, total } = filter();
+    // rank：篩選可以另外給一個分組（小的在前），不管點哪一欄、升冪降冪都先照它分
+    const { rows, total, rank } = filter();
     rows.sort((x, y) => {
+      const r = rank ? rank(x) - rank(y) : 0;
+      if (r) return r;
       const a = col.sort(x), b = col.sort(y);
       if (a == null && b == null) return 0;
       if (a == null) return 1;
@@ -5325,8 +5329,10 @@ async function loadWorldNow() {
       if (q.give.next) push(wbook.questsByNext, q.give.next, q);
     }
     for (const q of quests.quests) {
-      q.hay = [q.name, q.parent, q.areaName, npcName(q.start), npcName(q.end), ...q.give.items.map(([id]) => itemName(id)),
+      // hayStart 不含交任務的 NPC：搜尋時只因為交任務的 NPC 對上的排在後面
+      q.hayStart = [q.name, q.parent, q.areaName, npcName(q.start), ...q.give.items.map(([id]) => itemName(id)),
         ...q.need.items.map(([id]) => itemName(id)), ...q.need.mobs.map(([id]) => mobName(id))].join("\n").toLowerCase();
+      q.hay = q.end != null && q.end !== q.start ? `${q.hayStart}\n${npcName(q.end).toLowerCase()}` : q.hayStart;
     }
     for (const n of npcs.npcs) {
       n.quests = wbook.questsByNpc.get(n.id) || [];
@@ -5446,7 +5452,8 @@ const QUEST_COLS = [
   { label: "區域", sort: (q) => q.area ?? 99, text: (q) => q.areaName },        // 照客戶端的區域順序（楓之島、維多利亞…），不是筆畫
   { label: "等級", num: true, sort: (q) => q.lv[0] ?? q.lv[1], text: (q) => lvText(q.lv) },
   { label: "職業", sort: (q) => jobText(q.job), text: (q) => jobText(q.job) },
-  { label: "接任務", sort: (q) => q.start ? npcName(q.start) : null, html: (q) => q.start ? npcCell(q.start) : q.auto ? `<span class="fx">${AUTO_TEXT[q.auto]}</span>` : "" },
+  { label: "接任務", sort: (q) => q.start ? npcName(q.start) : null, html: (q) => (q.start ? npcCell(q.start) : q.auto ? `<span class="fx">${AUTO_TEXT[q.auto]}</span>` : "")
+    + (q.end != null && q.end !== q.start ? `<span class="mob-kind">交給 ${esc(npcName(q.end))}</span>` : "") },
   { label: "EXP", num: true, sort: (q) => q.give.exp || null, text: (q) => q.give.exp ? fmtInt(q.give.exp) : "" },
   { label: "楓幣", num: true, sort: (q) => q.give.meso || null, text: (q) => q.give.meso ? fmtInt(q.give.meso) : "" },
   { label: "獎勵道具", sort: (q) => q.give.items.length || null, html: (q) => fewNames(q.give.items.map(([id]) => itemName(id)), "樣") },
@@ -5466,7 +5473,8 @@ const renderQuests = makeTable("quests", QUEST_COLS, questDetail, () => {
   // 所在地圖：接或交任務的 NPC 站在這裡，或要打的怪在這裡生成
   const onMap = (x) => [x.start, x.end].some((id) => id != null && wbook.npcById.get(id)?.maps.some((m) => here.has(m))) || x.need.mobs.some(([id]) => mobs.has(id));
   return { rows: pool.filter((x) => (!area || (area === "none" ? x.area == null : String(x.area) === area)) && (!job || x.job <= 0 || (x.job & job))
-    && (x.lv[1] == null || x.lv[1] >= lo) && (x.lv[0] == null || x.lv[0] <= hi) && (!item || x.give.items.length) && (!here || onMap(x)) && (!q || x.hay.includes(q))), total: pool.length };
+    && (x.lv[1] == null || x.lv[1] >= lo) && (x.lv[0] == null || x.lv[0] <= hi) && (!item || x.give.items.length) && (!here || onMap(x)) && (!q || x.hay.includes(q))), total: pool.length,
+    rank: q ? (x) => (x.hayStart.includes(q) ? 0 : 1) : null };
 }, { col: 1, dir: 1 }, "個",
   { ready: worldReady, cap: 600, reset: (q) => { resetTools(["quests-area", "quests-job", "quests-lo", "quests-hi", "quests-item"], "quests-q", q); $("quests-all").checked = true; } });
 const renderNpcs = makeTable("npcs", NPC_COLS, npcDetail, () => {
