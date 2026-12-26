@@ -71,34 +71,34 @@ class WzPrimitivesTest(unittest.TestCase):
         self.assertEqual(parsed["vslot"], "CpH1")
         self.assertEqual(parsed["origin"], Vector(10.0, -5.0))
         self.assertEqual(parsed["link"], "../default/hair")
-        im = wz.decode_canvas(img, parsed["pic"]["_canvas"])
-        self.assertEqual(im.size, (1, 1))
-        self.assertEqual(im.getpixel((0, 0)), (0x30, 0x20, 0x10, 0xFF))
+        rgba = wz.decode_canvas_rgba(img, parsed["pic"]["_canvas"])
+        self.assertEqual(rgba.shape, (1, 1, 4))
+        self.assertEqual(tuple(int(v) for v in rgba[0, 0]), (0x30, 0x20, 0x10, 0xFF))
 
     def test_decode_bgra4444_rgb565_dxt3_and_dxt5(self):
         # BGRA4444: 1 pixel B=0xF, G=0x0, R=0xA, A=0xF -> lo=0x0F, hi=0xFA -> RGBA=(0xAA, 0x00, 0xFF, 0xFF)
         z4444 = zlib.compress(bytes([0x0F, 0xFA]))
-        im1 = wz.decode_canvas(z4444, (1, 1, 1, 0, 0, len(z4444)))
-        self.assertEqual(im1.getpixel((0, 0)), (0xAA, 0x00, 0xFF, 0xFF))
+        im1 = wz.decode_canvas_rgba(z4444, (1, 1, 1, 0, 0, len(z4444)))
+        self.assertEqual(tuple(int(v) for v in im1[0, 0]), (0xAA, 0x00, 0xFF, 0xFF))
 
         # RGB565: pure red (0xF800)
         z565 = zlib.compress(struct.pack("<H", 0xF800))
-        im2 = wz.decode_canvas(z565, (1, 1, 513, 0, 0, len(z565)))
-        self.assertEqual(im2.getpixel((0, 0)), (255, 0, 0, 255))
+        im2 = wz.decode_canvas_rgba(z565, (1, 1, 513, 0, 0, len(z565)))
+        self.assertEqual(tuple(int(v) for v in im2[0, 0]), (255, 0, 0, 255))
 
         # DXT3 4x4 block: alpha=0xFF, c0=pure green (0x07E0), c1=0, idx=all 0
         block3 = bytes([0xFF] * 8) + struct.pack("<HHI", 0x07E0, 0x0000, 0)
         z3 = zlib.compress(block3)
-        im3 = wz.decode_canvas(z3, (4, 4, 1026, 0, 0, len(z3)))
-        self.assertEqual(im3.size, (4, 4))
-        self.assertEqual(im3.getpixel((0, 0)), (0, 255, 0, 255))
+        im3 = wz.decode_canvas_rgba(z3, (4, 4, 1026, 0, 0, len(z3)))
+        self.assertEqual(im3.shape, (4, 4, 4))
+        self.assertEqual(tuple(int(v) for v in im3[0, 0]), (0, 255, 0, 255))
 
         # DXT5 4x4 block: a0=200, a1=100, abits=0 (use a0=200), c0=pure blue (0x001F), c1=0, idx=all 0
         block5 = bytes([200, 100, 0, 0, 0, 0, 0, 0]) + struct.pack("<HHI", 0x001F, 0x0000, 0)
         z5 = zlib.compress(block5)
-        im5 = wz.decode_canvas(z5, (4, 4, 2050, 0, 0, len(z5)))
-        self.assertEqual(im5.size, (4, 4))
-        self.assertEqual(im5.getpixel((0, 0)), (0, 0, 255, 200))
+        im5 = wz.decode_canvas_rgba(z5, (4, 4, 2050, 0, 0, len(z5)))
+        self.assertEqual(im5.shape, (4, 4, 4))
+        self.assertEqual(tuple(int(v) for v in im5[0, 0]), (0, 0, 255, 200))
 
     def test_index_img_top_and_parse_img_entry_with_offset(self):
         # 驗證大檔（含 img_off 位移）按需只解單一頂層鍵，結果與整份 parse_img 相同

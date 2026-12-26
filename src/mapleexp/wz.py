@@ -472,17 +472,16 @@ def _decode_dxt5(dec: bytes, w: int, h: int) -> np.ndarray:
     return rgba.reshape(bh, bw, 4, 4, 4).transpose(0, 2, 1, 3, 4).reshape(bh * 4, bw * 4, 4)[:h, :w]
 
 
-def decode_canvas(buf: bytes, canvas_info: tuple[int, int, int, int, int, int]):
-    """把 WZ ``Canvas`` 解碼成 Pillow ``RGBA`` 影像。"""
-    from PIL import Image
-
+def decode_canvas_rgba(buf: bytes | mmap.mmap, canvas_info: tuple[int, int, int, int, int, int]) -> np.ndarray | None:
+    """把 WZ ``Canvas`` 解碼成 ``(H, W, 4)`` uint8 RGBA 陣列（只用 numpy，不依賴 Pillow）。"""
     w, h, fmt1, fmt2, raw_off, raw_len = canvas_info
     if w <= 0 or h <= 0 or raw_len <= 0:
         return None
     dec = _decompress_canvas(buf[raw_off : raw_off + raw_len])
 
     if fmt1 == 2 and fmt2 == 0:
-        return Image.frombytes("RGBA", (w, h), dec[: w * h * 4], "raw", "BGRA")
+        bgra = np.frombuffer(dec[: w * h * 4], dtype=np.uint8).reshape(h, w, 4)
+        return bgra[:, :, [2, 1, 0, 3]].copy()
     if fmt1 == 1 and fmt2 == 0:
         arr = np.frombuffer(dec[: w * h * 2], dtype=np.uint8).reshape(h, w, 2)
         lo, hi = arr[:, :, 0], arr[:, :, 1]
@@ -491,7 +490,7 @@ def decode_canvas(buf: bytes, canvas_info: tuple[int, int, int, int, int, int]):
         rgba[:, :, 1] = (lo >> 4) * 17
         rgba[:, :, 2] = (lo & 0x0F) * 17
         rgba[:, :, 3] = (hi >> 4) * 17
-        return Image.fromarray(rgba, "RGBA")
+        return rgba
     if fmt1 == 257 and fmt2 == 0:
         u16 = np.frombuffer(dec[: w * h * 2], dtype="<u2").reshape(h, w)
         rgba = np.empty((h, w, 4), dtype=np.uint8)
@@ -499,7 +498,7 @@ def decode_canvas(buf: bytes, canvas_info: tuple[int, int, int, int, int, int]):
         rgba[:, :, 1] = (((u16 >> 5) & 0x1F) * 255 // 31).astype(np.uint8)
         rgba[:, :, 2] = ((u16 & 0x1F) * 255 // 31).astype(np.uint8)
         rgba[:, :, 3] = np.where((u16 >> 15) & 1, 255, 0).astype(np.uint8)
-        return Image.fromarray(rgba, "RGBA")
+        return rgba
     if fmt1 == 513 and fmt2 == 0:
         u16 = np.frombuffer(dec[: w * h * 2], dtype="<u2").reshape(h, w)
         rgba = np.empty((h, w, 4), dtype=np.uint8)
@@ -507,7 +506,7 @@ def decode_canvas(buf: bytes, canvas_info: tuple[int, int, int, int, int, int]):
         rgba[:, :, 1] = (((u16 >> 5) & 0x3F) * 255 // 63).astype(np.uint8)
         rgba[:, :, 2] = ((u16 & 0x1F) * 255 // 31).astype(np.uint8)
         rgba[:, :, 3] = 255
-        return Image.fromarray(rgba, "RGBA")
+        return rgba
     if fmt1 == 517 and fmt2 == 0:
         sw, sh = max(1, w // 16), max(1, h // 16)
         u16 = np.frombuffer(dec[: sw * sh * 2], dtype="<u2").reshape(sh, sw)
@@ -516,23 +515,31 @@ def decode_canvas(buf: bytes, canvas_info: tuple[int, int, int, int, int, int]):
         rgba[:, :, 1] = (((u16 >> 5) & 0x3F) * 255 // 63).astype(np.uint8)
         rgba[:, :, 2] = ((u16 & 0x1F) * 255 // 31).astype(np.uint8)
         rgba[:, :, 3] = 255
-        return Image.fromarray(rgba, "RGBA").resize((w, h), Image.Resampling.NEAREST)
+        return np.repeat(np.repeat(rgba, 16, axis=0), 16, axis=1)[:h, :w]
     if fmt1 == 1026 and fmt2 == 0:
-        return Image.fromarray(_decode_dxt3(dec, w, h), "RGBA")
+        return _decode_dxt3(dec, w, h)
     if fmt1 == 2050 and fmt2 == 0:
         try:
             import texture2ddecoder
 
-            bgra = texture2ddecoder.decode_bc3(dec, w, h)
-            return Image.frombytes("RGBA", (w, h), bgra, "raw", "BGRA")
+            bgra = np.frombuffer(texture2ddecoder.decode_bc3(dec, w, h), dtype=np.uint8).reshape(h, w, 4)
+            return bgra[:, :, [2, 1, 0, 3]].copy()
         except ImportError:
-            return Image.fromarray(_decode_dxt5(dec, w, h), "RGBA")
+            return _decode_dxt5(dec, w, h)
     if fmt1 in (2306, 4098) and fmt2 == 0:
         import texture2ddecoder
 
-        bgra = texture2ddecoder.decode_bc7(dec, w, h)
-        return Image.frombytes("RGBA", (w, h), bgra, "raw", "BGRA")
+        bgra = np.frombuffer(texture2ddecoder.decode_bc7(dec, w, h), dtype=np.uint8).reshape(h, w, 4)
+        return bgra[:, :, [2, 1, 0, 3]].copy()
     raise ValueError(f"不支援的 WZ Canvas 格式：({fmt1}, {fmt2})")
+
+
+def decode_canvas(buf: bytes | mmap.mmap, canvas_info: tuple[int, int, int, int, int, int]):
+    """把 WZ ``Canvas`` 解碼成 Pillow ``RGBA`` 影像。"""
+    from PIL import Image
+
+    rgba = decode_canvas_rgba(buf, canvas_info)
+    return Image.fromarray(rgba, "RGBA") if rgba is not None else None
 
 
 def _walk_node(tree: dict[str, Any], path: str) -> Any:
