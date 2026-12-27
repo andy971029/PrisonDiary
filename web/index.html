@@ -531,17 +531,19 @@
   .zk-chip .zk-k:empty, .zk-chip .zk-s:empty { display: none; }
   .zk-chip .zk-k img, .zk-chip .zk-s img { flex: none; }
   .zk-chip .zk-s small { margin-left: 0; }
-  .zk-chip.party-done { background: color-mix(in srgb, var(--ok) 14%, var(--surface)); border-color: color-mix(in srgb, var(--ok) 65%, var(--line)); }
-  .zk-chip.done { background: color-mix(in srgb, var(--ok) 22%, var(--surface)); border-color: var(--ok); }
-  .zk-chip.done > span, .zk-chip.party-done > span { text-decoration: line-through; text-decoration-color: var(--ok); }
+  /* 打完的區域：以打完者的專屬顏色（--done-who）著色並加刪除線，不另外顯示 ✓ */
+  .zk-chip.done { background: color-mix(in srgb, var(--done-who, var(--ok)) 16%, var(--surface));
+    border-color: color-mix(in srgb, var(--done-who, var(--ok)) 75%, var(--line)); }
+  .zk-chip.done > span { color: color-mix(in srgb, var(--done-who, var(--ok)) 78%, var(--ink));
+    text-decoration: line-through; text-decoration-color: var(--done-who, var(--ok)); text-decoration-thickness: 1.8px; }
+  .zk-chip.done input { accent-color: var(--done-who, var(--ok)); }
   .zk-chip.view { box-shadow: inset 0 0 0 2px var(--ink); }
-  /* 所在區域：依每個隊員的專屬顏色（--who）標示；多人同區時再以彩色圓點並排 */
-  .zk-chip.in-here { background: color-mix(in srgb, var(--who, var(--accent)) 28%, var(--surface)); border-color: var(--who, var(--accent)); }
+  /* 所在區域：依目前在場隊員的專屬顏色（--who）高亮並標示彩色圓點，與已打完的刪除線區隔 */
+  .zk-chip.in-here { background: color-mix(in srgb, var(--who, var(--accent)) 32%, var(--surface)); border-color: var(--who, var(--accent)); }
+  .zk-chip.in-here:not(.done) > span { color: var(--ink); }
   .zk-chip .zk-none { font: 700 13px/1 var(--body); font-style: normal; color: var(--muted); }
   .zk-chip .zk-dots { flex: none; display: inline-flex; align-items: center; gap: 2px; }
   .zk-chip .zk-dots .zk-dot { width: 6px; height: 6px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); }
-  .zk-chip .zk-marks { flex: none; display: inline-flex; align-items: center; font: 700 10px/1 var(--mono); font-style: normal; margin-left: -1px; }
-  .zk-chip .zk-marks b { font-weight: 800; text-shadow: 0 0 2px rgba(0, 0, 0, .55); }
   .zk-chip .zk-prog { flex: none; font: 700 10px/1 var(--mono); color: var(--accent); }
   .zk-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .zk-row button { padding: 4px 10px; font-size: 13px; border-width: 1px; }
@@ -1400,7 +1402,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.69.0</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.69.1</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1930,6 +1932,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.69.1", "date": "2026-12-27", "notes": ["炎魔小工具：已打完的區域改為直接用打完者的專屬顏色與刪除線表示，不再額外顯示勾號，格子更清爽好辨識。"]},
   {"v": "0.69.0", "date": "2026-12-27", "notes": ["炎魔小工具：組隊時每位隊員有專屬顏色，主頁與小浮窗的區域格子、打完勾選與隊友清單都依顏色區分；小浮窗底部的隊友卷軸與鑰匙改用圖示顯示。", "炎魔小工具：「目前已收集」改為統計整個隊伍打完的合計（不重複計算同一區）；任一人按下「重置進度」即同步重置全隊（小浮窗也可直接重置）。", "炎魔小工具：外區地圖的 15 個洞口加上區域編號；外區 3 顆卷軸岩石會依全隊是否進過或打完最近的區域（9、13、15 區）自動累計。", "改善地圖自動辨識速度與準確度：修復炎魔第一階段部分區域（如 10-2、16-5、14-1）換區被鎖定 60 秒與小地圖兩行文字黏在一起的問題。"]},
   {"v": "0.68.0", "date": "2026-12-27", "notes": ["紙娃娃改由台版正服（V284）直接匯入，補齊近 28 個改版新增的時裝、髮型與臉型（共 13,386 件時裝、2,380 款髮型、1,576 款臉型，包含蘿米全套等新外觀）。", "原本沒有圖、只顯示「?」或「404」底圖的項目已全數補回實圖或移除。", "所有帶特效的時裝（翅膀、光環、跟隨小物件等，共 1,610 件）全面升級為官方動作定位與前後圖層。"]},
   {"v": "0.67.15", "date": "2026-12-26", "notes": ["紙娃娃補齊台版（TWMS 256）全部的新一批髮型與臉型（髮型 +294 款、臉型 +420 款）。", "修正部分臉型名稱多出「瞳」或「眼睛」字樣的問題。"]},
@@ -4466,30 +4469,24 @@ function zkChips() {
   return `<div class="zk-chips">${ZK_MAPS.map(([id, short, full, s, k]) => {
     const isHub = id === ZK_HUB;
     const hereBy = members.filter((m) => m.here === short);
-    const doneBy = isHub ? members.filter((m) => m.done.includes(id)) : members.filter((m) => m.done.includes(id));
-    const hubAllDone = isHub && rocks.count >= 3;
+    const doneBy = isHub
+      ? (rocks.count >= 3 ? [...new Set(rocks.list.flatMap((r) => r.by))] : members.filter((m) => m.done.includes(id)))
+      : members.filter((m) => m.done.includes(id));
     const selfDone = zk.done.has(id);
-    const partyDone = isHub ? hubAllDone : doneBy.length > 0;
+    const isDone = isHub ? (selfDone || rocks.count >= 3) : doneBy.length > 0;
     const who = hereBy.length ? (hereBy.find((m) => m.me) || hereBy[0]).color : "";
+    const doneWho = isDone ? (doneBy.find((m) => m.me) || doneBy[0] || members[0]).color : "";
     const cls = [
-      selfDone || hubAllDone ? "done" : partyDone && "party-done",
+      isDone && "done",
       hereBy.length && "in-here",
       id === (zk.view ?? zk.here) && "view",
     ].filter(Boolean).join(" ");
-    const style = who ? ` style="--who:${who}"` : "";
-    const dotsHtml = hereBy.length > 1
+    const vars = [who && `--who:${who}`, doneWho && `--done-who:${doneWho}`].filter(Boolean).join(";");
+    const style = vars ? ` style="${vars}"` : "";
+    const dotsHtml = hereBy.length
       ? `<span class="zk-dots">${hereBy.map((m) => `<i class="zk-dot" style="background:${m.color}"></i>`).join("")}</span>`
       : "";
-    let marksHtml = "";
-    if (isHub) {
-      if (rocks.count > 0 && rocks.count < 3) marksHtml = `<span class="zk-prog">${rocks.count}/3</span>`;
-      else if (rocks.count >= 3) {
-        const rockClearers = [...new Set(rocks.list.flatMap((r) => r.by))];
-        marksHtml = `<i class="zk-marks">${rockClearers.map((m) => `<b style="color:${m.color}">✓</b>`).join("")}</i>`;
-      }
-    } else if (doneBy.length) {
-      marksHtml = `<i class="zk-marks">${doneBy.map((m) => `<b style="color:${m.color}">✓</b>`).join("")}</i>`;
-    }
+    const progHtml = isHub && !isDone && rocks.count > 0 ? `<span class="zk-prog">${rocks.count}/3</span>` : "";
     const rockTip = isHub
       ? rocks.list.map((r) => `${r.label}：${r.done ? "✓ " + r.by.map(zkLabel).join("、") : "未打"}`).join("\n")
       : "";
@@ -4504,7 +4501,7 @@ function zkChips() {
     ].filter(Boolean).join("\n");
     return `<div class="zk-chip ${cls}"${style} data-zk-view="${id}" title="${zkEsc(tip + "\n雙擊：這區打完了")}">
       <input type="checkbox" data-zk-done="${id}"${selfDone ? " checked" : ""} title="這區打完了（雙擊格子也可以）">
-      <span>${short}</span>${dotsHtml}${marksHtml}<em class="zk-gap"></em><b class="zk-k">${k ? `<img src="${zkIcon("key.png")}" alt="">` : s ? "" : '<i class="zk-none" aria-label="沒有東西">⊗</i>'}</b><b class="zk-s">${s ? `<img src="${zkIcon("scroll.png")}" alt=""><small>${s}</small>` : ""}</b></div>`;
+      <span>${short}</span>${dotsHtml}${progHtml}<em class="zk-gap"></em><b class="zk-k">${k ? `<img src="${zkIcon("key.png")}" alt="">` : s ? "" : '<i class="zk-none" aria-label="沒有東西">⊗</i>'}</b><b class="zk-s">${s ? `<img src="${zkIcon("scroll.png")}" alt=""><small>${s}</small>` : ""}</b></div>`;
   }).join("")}</div>`;
 }
 
