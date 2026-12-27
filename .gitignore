@@ -12,9 +12,10 @@ server/data/
 # 後端轉發問題回報用的 Discord webhook 網址（放在主機上，不進版本控制）
 server/discord_webhook.txt
 
-# Claude Code
+# AI 協作設定（本機私有資訊，不進版本控制）
 CLAUDE.md
 CLAUDE.local.md
+AGENTS.local.md
 .claude/
 
 # maplestory.io 抓下來的原始資料（scripts/fetch_avatar_mio.py），很大，不進版本控制
