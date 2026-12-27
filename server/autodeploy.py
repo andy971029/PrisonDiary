@@ -78,8 +78,25 @@ class Deployer:
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as response:
             return response.read()
 
-    def api(self, path: str) -> dict:
+    def api(self, path: str):
         return json.loads(self.http(API + path, "application/vnd.github+json"))
+
+    def compare_status(self, seen: str, sha: str) -> str:
+        """比較 sha 與上次處理的 seen 誰新；/compare 遇到大型 commit 算 diff 逾時（HTTP 422）時改查提交歷史。"""
+        try:
+            return self.api(f"/repos/{REPO}/compare/{seen}...{sha}").get("status") or ""
+        except urllib.error.HTTPError as err:
+            if err.code != 422:
+                raise
+        ancestors = self.api(f"/repos/{REPO}/commits?sha={sha}&per_page=100")
+        if isinstance(ancestors, list) and any(c.get("sha") == seen for c in ancestors):
+            return "ahead"
+        old_ancestors = self.api(f"/repos/{REPO}/commits?sha={seen}&per_page=100")
+        if isinstance(old_ancestors, list) and any(c.get("sha") == sha for c in old_ancestors):
+            return "behind"
+        new_date = ((self.api(f"/repos/{REPO}/git/commits/{sha}").get("committer") or {}).get("date") or "")
+        old_date = ((self.api(f"/repos/{REPO}/git/commits/{seen}").get("committer") or {}).get("date") or "")
+        return "behind" if new_date and old_date and new_date <= old_date else "diverged"
 
     def raw(self, sha: str, name: str) -> bytes:
         return self.http(f"{RAW}/{REPO}/{sha}/server/{name}")
@@ -236,7 +253,7 @@ class Deployer:
             self.save_state({"sha": sha, "result": "baseline", "at": now_text()})
             return 0
 
-        status = self.api(f"/repos/{REPO}/compare/{seen}...{sha}").get("status")
+        status = self.compare_status(seen, sha)
         if status in ("behind", "identical"):
             log(f"{sha[:7]} 不比上次處理的 {seen[:7]} 新（{status}），不動")
             return 0

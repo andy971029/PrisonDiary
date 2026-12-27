@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 
 SERVER = Path(__file__).resolve().parents[1] / "server"
@@ -26,7 +27,9 @@ class FakeDeployer(autodeploy.Deployer):
     def __init__(self, home: Path, **kwargs) -> None:
         super().__init__(home, **kwargs)
         self.latest = NEW
-        self.compare_status = "ahead"
+        self.compare_status_val = "ahead"
+        self.compare_error: Exception | None = None
+        self.commits_by_sha: dict[str, list[dict]] = {}
         self.files = {NEW: {"app.py": NEW_APP, "names.json": NAMES, "autodeploy.py": b"# self\n"}}
         self.smoke_error: str | None = None
         self.health_after_restart = True
@@ -34,10 +37,15 @@ class FakeDeployer(autodeploy.Deployer):
         self.notes: list[str] = []
         self.api_calls = 0
 
-    def api(self, path: str) -> dict:
+    def api(self, path: str):
         self.api_calls += 1
         if "/compare/" in path:
-            return {"status": self.compare_status}
+            if self.compare_error is not None:
+                raise self.compare_error
+            return {"status": self.compare_status_val}
+        if "/commits?sha=" in path:
+            sha = path.split("sha=", 1)[1].split("&", 1)[0]
+            return self.commits_by_sha.get(sha, [])
         return {"workflow_runs": [{"head_sha": self.latest, "head_commit": {"message": "v1.0.0: test\n\nbody"}}]}
 
     def raw(self, sha: str, name: str) -> bytes:
@@ -109,10 +117,28 @@ class AutodeployTest(unittest.TestCase):
 
     def test_older_commit_is_ignored(self) -> None:
         d = self.deployer()
-        d.compare_status = "behind"
+        d.compare_status_val = "behind"
         self.assertEqual(d.run(), 0)
         self.assertEqual(self.state()["sha"], OLD)
         self.assertEqual((self.home / "app.py").read_bytes(), OLD_APP)
+
+    def test_compare_422_falls_back_to_commit_history(self) -> None:
+        # /compare 遇到大型 commit 算 diff 逾時（HTTP 422）時改查 commits 歷史，仍然能正確判斷前後
+        d = self.deployer()
+        d.compare_error = urllib.error.HTTPError("https://api.github.com/compare", 422, "Unprocessable Entity", {}, None)
+        d.commits_by_sha = {NEW: [{"sha": NEW}, {"sha": OLD}]}
+        self.assertEqual(d.run(), 0)
+        self.assertEqual((self.home / "app.py").read_bytes(), NEW_APP)
+        self.assertEqual(self.state()["result"], "deployed")
+
+        # 若新抓到的其實比上次處理的還舊，422 退路一樣會擋掉
+        d2 = self.deployer(state={"sha": OLD})
+        (self.home / "app.py").write_bytes(OLD_APP)
+        d2.compare_error = urllib.error.HTTPError("https://api.github.com/compare", 422, "Unprocessable Entity", {}, None)
+        d2.commits_by_sha = {NEW: [{"sha": NEW}], OLD: [{"sha": OLD}, {"sha": NEW}]}
+        self.assertEqual(d2.run(), 0)
+        self.assertEqual((self.home / "app.py").read_bytes(), OLD_APP)
+        self.assertEqual(self.state()["sha"], OLD)
 
     def test_unchanged_backend_just_records_the_commit(self) -> None:
         d = self.deployer()
