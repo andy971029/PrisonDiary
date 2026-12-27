@@ -744,6 +744,28 @@ class TestMapPlausibility(unittest.TestCase):
         self.assertIn("艾納斯大陸 天空之城", near)          # 回村
         self.assertNotIn("楓之島 菇菇村訓練所入口", near)
         self.assertNotIn("隱密之地 忍耐之林（一層）", near)
+        # 炎魔第一階段（含 10-2、16-5 等原本缺 portal 的洞）彼此皆可即時切換
+        zk_near = session._map_near["阿杜比斯的任務Ⅰ 10-1區域"]
+        self.assertIn("阿杜比斯的任務Ⅰ 10-2區域", zk_near)
+        self.assertIn("阿杜比斯的任務Ⅰ 16區域之5", zk_near)
+        self.assertIn("阿杜比斯的任務Ⅰ 不知名的廢礦", zk_near)
+        self.assertIn("冰原雪域 通往殘暴炎魔之門", zk_near)
+
+    def test_map_name_voting_picks_majority_scale_over_noisy_longer_string(self):
+        """多倍率比對投票：兩個倍率都對出 10-2區域，即使第三個倍率多出雜訊字元對到 10-1區域也不會蓋掉。"""
+        from mapleexp.gamedata import MapRecord, MapVocabulary
+
+        session = bridge.WebSession(templates=self.templates, require_bracket=False)
+        session.map_vocab = MapVocabulary(records=(
+            MapRecord("280010100", "阿杜比斯的任務Ⅰ", "10-1區域"),
+            MapRecord("280010101", "阿杜比斯的任務Ⅰ", "10-2區域"),
+        ))
+        session._seen_map_id = "fp102"
+        session._finish_map_name(
+            {"map_id": "fp102", "bars": 0},
+            [["阿杜比斯的任務Ⅰ", "阿杜比斯的任務Ⅰ", "阿杜比斯的任務Ⅰ"], ["10-2區域", "10-2區域", "10-1區域."]],
+        )
+        self.assertEqual(session._map_names["fp102"], "阿杜比斯的任務Ⅰ 10-2區域")
 
 
 class TestLevelFloor(unittest.TestCase):

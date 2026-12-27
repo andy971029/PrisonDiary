@@ -423,9 +423,8 @@ ICON_MIN_HEIGHT_RATIO = 0.75
 # 面板的右框線：地圖名短、面板窄的時候它會落在名稱區裡（實測 3 像素寬、貫穿整條帶）。
 BORDER_MAX_WIDTH = 4
 
-# 地圖要連續這麼多次讀到相同指紋才算換圖。
-# 這是真正的把關：UI 是靜態的，遊戲畫面每一幀都在動，動的東西穩定不下來。
-MAP_STABLE_SAMPLES = 3
+# 地圖要連續這麼多次讀到相同指紋才算換圖（2 格約 1 秒，兼顧換圖反應速度與過濾動態場景）。
+MAP_STABLE_SAMPLES = 2
 
 
 def panel_mask(frame: np.ndarray) -> np.ndarray:
@@ -664,9 +663,17 @@ class MapWatcher:
 
 
 def text_bands(image: np.ndarray, min_height: int = 5) -> list[tuple[int, int]]:
-    """把一塊畫面依「有沒有亮像素」切成一行一行。"""
-    luma = to_luma(image)
-    rows = luma >= max(120, int(luma.mean()) + 20)
+    """把一塊畫面依「有沒有文字像素」切成一行一行。
+
+    優先用 :func:`ocr.coverage` 解出白字覆蓋率（小地圖淺鋼藍底色本身亮度約 190，
+    單看亮度門檻會把底色誤當成字、讓兩行黏成一行）；解不出前景時才退回亮度門檻。
+    """
+    cov = ocr.coverage(image)
+    if cov.size and float(cov.max()) >= 0.4:
+        rows = cov >= 0.4
+    else:
+        luma = to_luma(image)
+        rows = luma >= max(120, int(luma.mean()) + 20)
     occupied = rows.any(axis=1)
     bands: list[tuple[int, int]] = []
     start: int | None = None

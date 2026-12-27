@@ -20,7 +20,7 @@
 | --- | --- |
 | 練功與排行 | `POST /api/records`、`POST /api/records/rename`、`GET /api/leaderboard`、`GET /api/training`、`GET /api/runway` |
 | 紙娃娃造型 | `POST /api/looks`、`POST /api/looks/mine` |
-| 炎魔組隊 | `POST /api/zakum/sync`、`POST /api/zakum/join`、`POST /api/zakum/leave` |
+| 炎魔組隊 | `POST /api/zakum/sync`、`POST /api/zakum/join`、`POST /api/zakum/leave`、`POST /api/zakum/reset` |
 | 回報與診斷 | `POST /api/glyphs`、`POST /api/snapshots`、`POST /api/reports`、`POST /api/reports/{mine,thread,reply,file}` |
 | 公告與活動 | `GET /api/notices`、`GET /api/events`、`GET /api/health` |
 | 舊版相容 | `POST /api/records/delete`、`DELETE /api/records/<uid>`（固定回 `204` 不刪，避免舊網頁卡重試） |

@@ -251,6 +251,7 @@ class WebSession:
         self.map_status = "等待文字辨識引擎"
         self._map_misses = 0
         self._map_name_checked_at = -MAP_NAME_RETRY_SEC
+        self._map_checked_id = ""
         # 上一次拿到經驗是在哪張圖。在別張圖拿到經驗就整個重算（例如回村莊交任務的大筆經驗，
         # 不該混進接下來打怪的速率）；只看「拿到經驗的地方」，路過的圖不算。
         # 比的是辨識出來的地圖名稱：像素指紋對同一張圖不穩（框框偏 1px、半透明底下的場景
@@ -436,6 +437,17 @@ class WebSession:
                 edge = set().union(*(links.get(n, set()) for n in edge)) - reach
                 reach |= edge
             near[name] = reach | back.get(name, set())
+        # 炎魔前置第一階段（阿杜比斯的任務Ⅰ）：內部有多個腳本傳送點與會傳回外區的陷阱寶箱，
+        # 同階段全部 30 張圖互相可達，外區與「通往殘暴炎魔之門」也相連，避免換區被 60 秒鎖住。
+        zakum_names = {n for n in names.values() if n.startswith("阿杜比斯的任務Ⅰ ")}
+        gate_name = next((n for n in names.values() if n.endswith(" 通往殘暴炎魔之門")), "")
+        if zakum_names:
+            for zname in zakum_names:
+                near.setdefault(zname, set()).update(zakum_names)
+                if gate_name:
+                    near[zname].add(gate_name)
+            if gate_name:
+                near.setdefault(gate_name, set()).update(zakum_names)
         self._map_near = near
         return len(near)
 
@@ -853,7 +865,10 @@ class WebSession:
     def _maybe_request_map_name(self) -> None:
         image = self.map_watcher.image
         now = time.monotonic()
-        if image is None or now - self._map_name_checked_at < MAP_NAME_RETRY_SEC:
+        if image is None:
+            return
+        # 換到新的地圖指紋立刻送辨識，不要被上一張圖的 5 秒重試冷卻卡住；只有重試同一張才節流。
+        if self._seen_map_id == self._map_checked_id and now - self._map_name_checked_at < MAP_NAME_RETRY_SEC:
             return
         if any(key.startswith("map:") for key in self._ocr_inflight):
             return
@@ -861,6 +876,7 @@ class WebSession:
         if not bands:
             return
         self._map_name_checked_at = now
+        self._map_checked_id = self._seen_map_id
         # 名稱區通常是兩行（地區／地圖名），分行辨識跟角色名一樣比較穩。
         images = [
             [_png_data_url(ocr.prepare(image[top:bottom], scale=s)) for s in MAP_OCR_SCALES]
@@ -872,17 +888,38 @@ class WebSession:
         )
 
     def _finish_map_name(self, ctx: dict, texts) -> None:
-        lines = []
-        for candidates in texts or []:
-            best = max((ocr.tidy(c).replace("\n", "") for c in candidates), key=len, default="")
-            if best:
-                lines.append(best)
-        if not lines:
+        raw_lines = [
+            [ocr.tidy(c).replace("\n", "") for c in (candidates or [])]
+            for candidates in (texts or [])
+        ]
+        best_lines = [max(cands, key=len, default="") for cands in raw_lines]
+        best_lines = [line for line in best_lines if line]
+        if not best_lines:
             return
         map_id = ctx["map_id"]
         if self.map_vocab:
-            # 一定挑出最接近的一張，沒有門檻：真正區分地圖的是像素指紋，名字錯了只是顯示錯。
-            guess = mapvocab.identify("".join(lines), self.map_vocab)
+            # 每個倍率各跑一次 mapvocab 比對並投票（避免單一倍率多讀一個雜訊字元靠長度勝出，
+            # 尤其「10-2區域」vs「10-1區域」只差一碼）。
+            guesses = []
+            scale_count = max((len(cands) for cands in raw_lines), default=0)
+            for idx in range(scale_count):
+                joined = "".join(cands[idx] for cands in raw_lines if idx < len(cands) and cands[idx])
+                if joined:
+                    g = mapvocab.identify(joined, self.map_vocab)
+                    if g.full_name:
+                        guesses.append(g)
+            combined_longest = mapvocab.identify("".join(best_lines), self.map_vocab)
+            if combined_longest.full_name:
+                guesses.append(combined_longest)
+            if not guesses:
+                return
+            votes = Counter(g.full_name for g in guesses)
+            top_score = max(g.score for g in guesses)
+            # 在最高分附近（容許 0.02 內）優先採多數倍率一致的答案，再比最高分。
+            guess = max(
+                guesses,
+                key=lambda g: (g.score >= top_score - 0.02, votes[g.full_name], g.score, g.lead),
+            )
             if not guess.full_name or guess.score <= self._map_scores.get(map_id, -1.0):
                 return      # 這次沒有比上次好，保留原本的
             name, score = guess.full_name, guess.score
@@ -890,7 +927,7 @@ class WebSession:
             if fixed:
                 name, score = fixed, 1.0
         else:
-            name, score = " · ".join(lines), 0.0
+            name, score = " · ".join(best_lines), 0.0
         self._map_names[map_id] = name
         self._map_scores[map_id] = score
         if map_id == self.map_id:

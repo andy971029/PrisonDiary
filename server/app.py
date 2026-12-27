@@ -1816,6 +1816,7 @@ class ZakumRooms:
         self._lock = threading.Lock()
         self._players: dict[str, dict] = {}     # owner → {code, room, name, here, done, seen}
         self._codes: dict[str, str] = {}        # code → owner
+        self._resets: dict[str, tuple[int, str]] = {}   # room → (重置序號, 觸發者名稱)
 
     # ---- 內部（呼叫前要拿著鎖）
     def _purge(self, now: float) -> None:
@@ -1828,6 +1829,9 @@ class ZakumRooms:
                 # 房主離線了：留下的人還是同一間（代碼照舊），房主回來就接著用；代碼被別人拿走前都算數
                 if p["room"] != p["code"] and p["room"] not in self._codes:
                     p["room"] = p["code"]
+            active_rooms = {p["room"] for p in self._players.values()}
+            for r in [r for r in self._resets if r not in active_rooms]:
+                self._resets.pop(r, None)
 
     def _player(self, owner: str, want: str | None, now: float) -> dict:
         p = self._players.get(owner)
@@ -1858,8 +1862,10 @@ class ZakumRooms:
         me = self._players[owner]
         room = me["room"]
         members = sorted(self._members(room), key=lambda op: (op[1]["code"] != room, op[1]["code"]))
+        seq, by = self._resets.get(room, (0, ""))
         return {
             "code": me["code"], "room": room, "party": len(members) > 1,
+            "reset": seq, "resetBy": by,
             "members": [{"code": p["code"], "name": p["name"], "here": p["here"], "done": p["done"],
                          "me": o == owner, "host": p["code"] == room, "age": round(now - p["seen"])}
                         for o, p in members],
@@ -1874,11 +1880,34 @@ class ZakumRooms:
         if not isinstance(done, list) or len(done) > len(ZAKUM_MAPS) or not all(
                 isinstance(m, int) and not isinstance(m, bool) and m in ZAKUM_MAPS for m in done):
             raise Invalid("done 要是第一階段地圖 ID 的陣列")
+        client_reset = data.get("reset")
+        if client_reset is not None and (not isinstance(client_reset, int) or isinstance(client_reset, bool) or client_reset < 0):
+            raise Invalid("reset 要是非負整數")
         want = data.get("code")
         with self._lock:
             self._purge(now)
             p = self._player(owner, want if isinstance(want, str) else None, now)
-            p.update(name=name, here=here, done=sorted(set(done)))
+            room_seq = self._resets.get(p["room"], (0, ""))[0]
+            # 隊友剛剛重置了全隊進度、這個瀏覽器還沒收到新序號：不要把它的舊 done 寫回來
+            if room_seq > 0 and client_reset is not None and client_reset < room_seq:
+                p.update(name=name, here=here)
+            else:
+                p.update(name=name, here=here, done=sorted(set(done)))
+            return self._view(owner, now)
+
+    def reset(self, owner: str, now: float | None = None) -> dict:
+        """同房任何一人按下重置進度：清掉全隊每個人的 done，並遞增房間的重置序號通知其他隊友同步清空。"""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self._purge(now)
+            me = self._player(owner, None, now)
+            room = me["room"]
+            seq = self._resets.get(room, (0, ""))[0] + 1
+            by = me["name"] or f"代碼 {me['code']}"
+            self._resets[room] = (seq, by)
+            for _, p in self._members(room):
+                p["done"] = []
+                p["here"] = ""
             return self._view(owner, now)
 
     def join(self, owner: str, code: object, now: float | None = None) -> dict:
@@ -1911,8 +1940,12 @@ class ZakumRooms:
                 # 房主離開＝解散：加進來的人都回自己的房間
                 for _, p in self._members(me["code"]):
                     p["room"] = p["code"]
+                self._resets.pop(me["code"], None)
             else:
+                old_room = me["room"]
                 me["room"] = me["code"]
+                if not self._members(old_room):
+                    self._resets.pop(old_room, None)
             return self._view(owner, now)
 
 
@@ -2651,7 +2684,7 @@ class Handler(BaseHTTPRequestHandler):
                         "/api/looks", "/api/looks/mine",
                         "/api/glyphs", "/api/snapshots", "/api/reports", "/api/reports/mine",
                         "/api/reports/thread", "/api/reports/reply", "/api/reports/file",
-                        "/api/zakum/sync", "/api/zakum/join", "/api/zakum/leave"):
+                        "/api/zakum/sync", "/api/zakum/join", "/api/zakum/leave", "/api/zakum/reset"):
             self._drain(MAX_BODY)
             self._error(404, "沒有這個路徑")
             return
@@ -2994,6 +3027,8 @@ class Handler(BaseHTTPRequestHandler):
                 view = self.zakum.sync(owner, data)
             elif path == "/api/zakum/join":
                 view = self.zakum.join(owner, data.get("code"))
+            elif path == "/api/zakum/reset":
+                view = self.zakum.reset(owner)
             else:
                 view = self.zakum.leave(owner)
         except Invalid as err:

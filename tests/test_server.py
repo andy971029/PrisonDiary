@@ -1339,6 +1339,23 @@ class ZakumRoomsTest(unittest.TestCase):
         with self.assertRaises(app.Taken):
             self.rooms.join(self.B, host)
 
+    def test_reset_clears_entire_party_and_rejects_stale_sync(self):
+        a = self.sync(self.A, name="阿明", here="9-1", done=[280010090, 280010091])
+        self.sync(self.B, name="小華", here="13-1", done=[280010130])
+        self.rooms.join(self.B, a["code"], now=1)
+        # A 按重置：A 與 B 的 done 與位置全部清空，reset 序號遞增為 1
+        view = self.rooms.reset(self.A, now=2)
+        self.assertEqual((view["reset"], view["resetBy"]), (1, "阿明"))
+        self.assertEqual([m["done"] for m in view["members"]], [[], []])
+        self.assertEqual([m["here"] for m in view["members"]], ["", ""])
+        # B 尚未收到 reset=1，仍帶著舊 reset=0 與舊 done 同步：後端不把舊 done 寫回
+        stale = self.sync(self.B, now=3, name="小華", here="13-1", done=[280010130], reset=0)
+        self.assertEqual((stale["reset"], stale["resetBy"]), (1, "阿明"))
+        self.assertEqual(next(m["done"] for m in stale["members"] if m["me"]), [])
+        # B 套用 reset=1 後再送新的 done：正常寫入
+        fresh = self.sync(self.B, now=4, name="小華", here="1-1", done=[280010010], reset=1)
+        self.assertEqual(next(m["done"] for m in fresh["members"] if m["me"]), [280010010])
+
     def test_idle_players_drop_out_and_free_their_code(self):
         a = self.sync(self.A, code="4321")
         self.rooms.join(self.B, a["code"], now=0)
@@ -1359,6 +1376,11 @@ class ZakumHttpTest(HttpTest):
         status, _, raw = self.call("POST", "/api/zakum/join", {"key": kb, "code": code}, h)
         self.assertEqual(status, 200)
         self.assertEqual(len(json.loads(raw)["members"]), 2)
+        status, _, raw = self.call("POST", "/api/zakum/reset", {"key": kb}, h)
+        self.assertEqual(status, 200)
+        reset_view = json.loads(raw)
+        self.assertEqual(reset_view["reset"], 1)
+        self.assertEqual([m["done"] for m in reset_view["members"]], [[], []])
         self.assertEqual(self.call("POST", "/api/zakum/join", {"key": kb, "code": code}, h)[0], 409)
         status, _, raw = self.call("POST", "/api/zakum/leave", {"key": kb}, h)
         self.assertFalse(json.loads(raw)["party"])

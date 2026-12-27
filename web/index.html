@@ -518,8 +518,9 @@
   .zk-totals span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .zk-totals b { font: 700 15px var(--mono); }
   .zk-totals img, .zk-chip img { width: 18px; height: 18px; image-rendering: pixelated; }
+  .zk-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; vertical-align: middle; }
   .zk-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 4px; }
-  .zk-chip { position: relative; display: flex; align-items: center; gap: 3px; padding: 3px 5px; min-width: 0;
+  .zk-chip { position: relative; display: flex; align-items: center; gap: 3px; padding: 3px 5px; min-width: 0; overflow: hidden;
     border: 1px solid var(--line); background: var(--surface); font-size: 12px; cursor: pointer; user-select: none; }
   .zk-chip > span { flex: none; font-weight: 700; white-space: nowrap; }     /* 編號不縮，寬度不夠就少排一欄 */
   .zk-chip > .zk-gap { flex: 1 1 0; min-width: 0; }                          /* 把符號推到右邊 */
@@ -530,14 +531,18 @@
   .zk-chip .zk-k:empty, .zk-chip .zk-s:empty { display: none; }
   .zk-chip .zk-k img, .zk-chip .zk-s img { flex: none; }
   .zk-chip .zk-s small { margin-left: 0; }
+  .zk-chip.party-done { background: color-mix(in srgb, var(--ok) 14%, var(--surface)); border-color: color-mix(in srgb, var(--ok) 65%, var(--line)); }
   .zk-chip.done { background: color-mix(in srgb, var(--ok) 22%, var(--surface)); border-color: var(--ok); }
-  .zk-chip.done > span { text-decoration: line-through; text-decoration-color: var(--ok); }
+  .zk-chip.done > span, .zk-chip.party-done > span { text-decoration: line-through; text-decoration-color: var(--ok); }
   .zk-chip.view { box-shadow: inset 0 0 0 2px var(--ink); }
-  /* 所在區域：自己是琥珀色，隊友是藍色；同一區時以自己為主（class 只會有其中一個） */
-  .zk-chip.here { background: color-mix(in srgb, var(--accent) 30%, var(--surface)); border-color: var(--accent); }
-  .zk-chip.mate-here { background: color-mix(in srgb, #4ea3e6 30%, var(--surface)); border-color: #4ea3e6; }
+  /* 所在區域：依每個隊員的專屬顏色（--who）標示；多人同區時再以彩色圓點並排 */
+  .zk-chip.in-here { background: color-mix(in srgb, var(--who, var(--accent)) 28%, var(--surface)); border-color: var(--who, var(--accent)); }
   .zk-chip .zk-none { font: 700 13px/1 var(--body); font-style: normal; color: var(--muted); }
-  .zk-chip .zk-mates { flex: none; font: 700 10px/1 var(--mono); font-style: normal; color: var(--accent); margin-left: -1px; }   /* 隊友打完：緊跟在區域號碼後面 */
+  .zk-chip .zk-dots { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+  .zk-chip .zk-dots .zk-dot { width: 6px; height: 6px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); }
+  .zk-chip .zk-marks { flex: none; display: inline-flex; align-items: center; font: 700 10px/1 var(--mono); font-style: normal; margin-left: -1px; }
+  .zk-chip .zk-marks b { font-weight: 800; text-shadow: 0 0 2px rgba(0, 0, 0, .55); }
+  .zk-chip .zk-prog { flex: none; font: 700 10px/1 var(--mono); color: var(--accent); }
   .zk-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .zk-row button { padding: 4px 10px; font-size: 13px; border-width: 1px; }
   .zk-code { font: 700 22px var(--mono); letter-spacing: .12em; color: var(--accent); }
@@ -550,7 +555,9 @@
   table.zk-mates th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 6px 2px 0; }
   table.zk-mates td { border-top: 1px solid var(--line); padding: 3px 6px 3px 0; white-space: nowrap; }
   table.zk-mates td.num, table.zk-mates th.num { text-align: right; font-family: var(--mono); }
-  table.zk-mates tr.me td { color: var(--accent); }
+  table.zk-mates tr.member td:first-child { color: var(--who, var(--ink)); font-weight: 700; }
+  table.zk-mates tr.member .zk-dot { margin-right: 5px; }
+  table.zk-mates tr.me td { font-weight: 700; }
   table.zk-mates .host::after { content: "房主"; margin-left: 4px; padding: 0 3px; font-size: 9px; border: 1px solid currentColor; border-radius: 2px; }
   /* 女神組隊任務、歷史紀錄的標題列可以收合，三角形跟診斷那塊一樣；收起來時標題下面的線和間距拿掉 */
   #goddess > summary, #zakum > summary, #history > summary { cursor: pointer; list-style: none; }
@@ -1327,14 +1334,20 @@
     .m-zk h3 { margin: 0; font: 700 14px var(--body); }
     .m-zk .zk-totals { font-size: 12px; gap: 10px; }
     .m-zk .zk-totals b { font-size: 13px; }
+    .m-zk .zk-totals button { margin-left: auto; padding: 1px 6px; font-size: 11px; border-width: 1px; }
     .m-zk .zk-pic { position: relative; flex: 1 1 0; min-height: 120px; }
     .m-zk .zk-pic img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: contain; }
-    .m-zk .zk-chips { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 2px; flex: none; }
+    .m-zk .zk-chips { grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 2px; flex: none; }
     .m-zk .zk-chip { padding: 1px 3px; font-size: 10.5px; }
     .m-zk .zk-chip input, .m-zk .zk-chip .zk-s { display: none; }
     .m-zk .zk-chip .zk-k img { width: 11px; height: 11px; }
     .m-zk .zk-chip .zk-none { font-size: 11px; }
-    .m-zk .zk-party-line { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .m-zk .zk-party-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 11px; line-height: 1.4; color: var(--muted); flex: none; }
+    .m-zk .zk-party-mem { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+    .m-zk .zk-party-mem .zk-dot { width: 7px; height: 7px; }
+    .m-zk .zk-party-mem b { font-weight: 700; }
+    .m-zk .zk-party-mem .zk-ic { width: 12px; height: 12px; image-rendering: pixelated; }
+    .m-zk .zk-party-mem small { font: 500 10.5px var(--mono); color: var(--muted); }
     .gq-tabs { display: flex; gap: 3px; flex-wrap: wrap; }
     .gq-tabs button { padding: 1px 6px; font: 500 11px var(--body); border-width: 1px; }
     .gq-tabs button.on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
@@ -1387,7 +1400,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.68.0</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.69.0</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1917,6 +1930,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.69.0", "date": "2026-12-27", "notes": ["炎魔小工具：組隊時每位隊員有專屬顏色，主頁與小浮窗的區域格子、打完勾選與隊友清單都依顏色區分；小浮窗底部的隊友卷軸與鑰匙改用圖示顯示。", "炎魔小工具：「目前已收集」改為統計整個隊伍打完的合計（不重複計算同一區）；任一人按下「重置進度」即同步重置全隊（小浮窗也可直接重置）。", "炎魔小工具：外區地圖的 15 個洞口加上區域編號；外區 3 顆卷軸岩石會依全隊是否進過或打完最近的區域（9、13、15 區）自動累計。", "改善地圖自動辨識速度與準確度：修復炎魔第一階段部分區域（如 10-2、16-5、14-1）換區被鎖定 60 秒與小地圖兩行文字黏在一起的問題。"]},
   {"v": "0.68.0", "date": "2026-12-27", "notes": ["紙娃娃改由台版正服（V284）直接匯入，補齊近 28 個改版新增的時裝、髮型與臉型（共 13,386 件時裝、2,380 款髮型、1,576 款臉型，包含蘿米全套等新外觀）。", "原本沒有圖、只顯示「?」或「404」底圖的項目已全數補回實圖或移除。", "所有帶特效的時裝（翅膀、光環、跟隨小物件等，共 1,610 件）全面升級為官方動作定位與前後圖層。"]},
   {"v": "0.67.15", "date": "2026-12-26", "notes": ["紙娃娃補齊台版（TWMS 256）全部的新一批髮型與臉型（髮型 +294 款、臉型 +420 款）。", "修正部分臉型名稱多出「瞳」或「眼睛」字樣的問題。"]},
   {"v": "0.67.14", "date": "2026-12-26", "notes": ["任務圖鑑多一欄「交任務」，直接列出要把任務交給哪個 NPC，原本寫在接任務旁邊的「交給 某某」拿掉了。"]},
@@ -4316,10 +4330,18 @@ const ZK_MAPS = [
 ];
 const ZK_BY_ID = new Map(ZK_MAPS.map((m) => [m[0], m]));
 const ZK_ALL = ZK_MAPS.reduce((a, m) => [a[0] + m[3], a[1] + m[4]], [0, 0]);
+// 最多 6 人組隊，依房間內穩定順序配給 6 種高對比專屬色（全部隊員看到同一個人都是同一個顏色）
+const ZK_COLORS = ["#f3b13d", "#4ea3e6", "#e06ca8", "#a97cf8", "#2ec4b6", "#ff7f50"];
+// 外區 3 顆卷軸岩石各自對應最近的洞口區域：只要全隊任一人進過或打完該區，就自動算那顆岩石已打
+const ZK_OUTER_ROCKS = [
+  { label: "右下(9區)", ids: [280010090, 280010091], shorts: ["9-1", "9-2"] },
+  { label: "中下(13區)", ids: [280010130], shorts: ["13-1"] },
+  { label: "中上(15區)", ids: [280010150], shorts: ["15-1"] },
+];
 const ZK_STORE = "mapleexp.zakum.v1";
 const ZK_FAST_MS = 5000;        // 主頁這一塊展開著、或小浮窗切在炎魔時：5 秒同步一次
 const ZK_SLOW_MS = 60000;       // 其他時候一分鐘一次（拿代碼、讓隊友知道還在線上）
-const ZK_NOTICE_MS = 20000;     // 有人加入、離開的提醒留多久
+const ZK_NOTICE_MS = 20000;     // 有人加入、離開或重置的提醒留多久
 const ZK_NOTICE_SOUND = "two-tone";
 const zk = {
   on: false,            // 小浮窗切到炎魔小工具
@@ -4330,10 +4352,11 @@ const zk = {
   name: "",             // 上一次確認的地圖名稱
   enterFp: "",          // 進到這個名稱時的地圖指紋：名稱變了但指紋沒變，是名稱重讀，不是換圖
   room: null,           // 後端回的房間現況
+  resetSeq: 0,          // 這間房上次套用的全隊重置序號
   err: "",
   timer: null,
   resetArm: 0,          // 按一次「重置」後幾秒內再按一次才真的清掉
-  notice: null,         // { text, at }：有人加入、離開房間的提醒
+  notice: null,         // { text, at }：有人加入、離開或重置進度的提醒
 };
 
 (function zkLoad() {
@@ -4354,6 +4377,10 @@ function zkIdOf(mapName) {
   return hit ? hit[0] : null;
 }
 
+function zkHereShort() {
+  return zk.here ? ZK_BY_ID.get(zk.here)[1] : zk.name.endsWith(" " + ZK_GATE) ? ZK_GATE : "";
+}
+
 // 每格辨識結果都會呼叫：地圖名稱換了、而且指紋也跟進來時不一樣，才算真的換圖
 function zkFeed(out) {
   const name = out.map_name || "", fp = out.map_id || "";
@@ -4366,7 +4393,8 @@ function zkFeed(out) {
     if (moved && prev && prev !== ZK_HUB && !zk.done.has(prev)) zkSetDone(prev, true);
     zk.here = zkIdOf(name);
     if (zk.here) zk.view = null;
-    if (name.endsWith(" " + ZK_GATE) && zk.done.size) zkReset();
+    if (name.endsWith(" " + ZK_GATE) && zk.done.size) zkReset(false);
+    zkSyncSoon();
   }
 }
 
@@ -4376,10 +4404,11 @@ function zkSetDone(id, on) {
   zkSyncSoon();
 }
 
-function zkReset() {
+function zkReset(party = true) {
   zk.done.clear();
   zkSave();
-  zkSyncSoon();
+  if (party && zk.room?.party && uploadOn) zkCall("/api/zakum/reset", {});
+  else zkSyncSoon();
 }
 
 function zkTotals(done) {
@@ -4388,36 +4417,104 @@ function zkTotals(done) {
   return { n: done.size ?? done.length, s, k };
 }
 
-function zkMates() {
-  return (zk.room?.members || []).filter((m) => !m.me);
+function zkMembers() {
+  const who = ($("id-char")?.textContent || "").trim();
+  const myName = who && who !== "--" ? who : "";
+  const myHere = zkHereShort();
+  if (zk.room?.members?.length) {
+    return zk.room.members.map((m, i) => ({
+      ...m,
+      name: m.me ? (myName || m.name) : m.name,
+      here: m.me ? myHere : m.here,
+      done: m.me ? [...zk.done] : (m.done || []),
+      color: ZK_COLORS[i % ZK_COLORS.length],
+    }));
+  }
+  return [{ code: zk.code || "", name: myName || "自己", here: myHere, done: [...zk.done], me: true, host: true, color: ZK_COLORS[0] }];
+}
+
+function zkOuterRocks(members = zkMembers()) {
+  const list = ZK_OUTER_ROCKS.map((rock) => {
+    const by = members.filter((m) => m.done.includes(ZK_HUB) || rock.ids.some((rid) => m.done.includes(rid)) || rock.shorts.includes(m.here));
+    return { ...rock, done: by.length > 0, by };
+  });
+  return { count: list.filter((r) => r.done).length, list };
+}
+
+function zkPartyTotals(members = zkMembers()) {
+  const ids = new Set();
+  for (const m of members) for (const id of m.done) if (id !== ZK_HUB) ids.add(id);
+  const base = zkTotals(ids);
+  const rocks = zkOuterRocks(members);
+  return { s: base.s + rocks.count, k: base.k, rocks };
+}
+
+function zkMemberTotals(m) {
+  const ids = new Set((m.done || []).filter((id) => id !== ZK_HUB));
+  const base = zkTotals(ids);
+  const rocks = zkOuterRocks([m]);
+  return { s: base.s + rocks.count, k: base.k };
 }
 
 const zkIcon = (name) => gqAsset(`zakum/${name}`);
 const zkEsc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const zkLabel = (m) => m.name || (m.code ? `代碼 ${m.code}` : "自己");
 
 function zkChips() {
-  const mates = zkMates();
+  const members = zkMembers();
+  const rocks = zkOuterRocks(members);
   return `<div class="zk-chips">${ZK_MAPS.map(([id, short, full, s, k]) => {
-    const doneBy = mates.filter((m) => m.done.includes(id));
-    const mateHere = mates.filter((m) => m.here === short);
-    // 自己在這區就用自己的顏色（跟隊友同一區也一樣），只有隊友在才用隊友的顏色
-    const cls = [zk.done.has(id) && "done", id === zk.here ? "here" : mateHere.length && "mate-here",
-      id === (zk.view ?? zk.here) && "view"].filter(Boolean).join(" ");
-    const tip = [full, s ? `回家卷軸秘笈 ${s}` : "", k ? `寶箱鑰匙 ${k}` : "", !s && !k ? "沒有卷軸也沒有鑰匙" : "",
-      id === zk.here ? "你在這區" : "", mateHere.length ? `隊友在這區：${mateHere.map((m) => m.name || m.code).join("、")}` : "",
-      doneBy.length ? `隊友打完：${doneBy.map((m) => m.name || m.code).join("、")}` : ""].filter(Boolean).join("\n");
-    return `<div class="zk-chip ${cls}" data-zk-view="${id}" title="${zkEsc(tip + "\n雙擊：這區打完了")}">
-      <input type="checkbox" data-zk-done="${id}"${zk.done.has(id) ? " checked" : ""} title="這區打完了（雙擊格子也可以）">
-      <span>${short}</span>${doneBy.length ? `<i class="zk-mates">${"✓".repeat(Math.min(doneBy.length, 3))}</i>` : ""}<em class="zk-gap"></em><b class="zk-k">${k ? `<img src="${zkIcon("key.png")}" alt="">` : s ? "" : '<i class="zk-none" aria-label="沒有東西">⊗</i>'}</b><b class="zk-s">${s ? `<img src="${zkIcon("scroll.png")}" alt=""><small>${s}</small>` : ""}</b></div>`;
+    const isHub = id === ZK_HUB;
+    const hereBy = members.filter((m) => m.here === short);
+    const doneBy = isHub ? members.filter((m) => m.done.includes(id)) : members.filter((m) => m.done.includes(id));
+    const hubAllDone = isHub && rocks.count >= 3;
+    const selfDone = zk.done.has(id);
+    const partyDone = isHub ? hubAllDone : doneBy.length > 0;
+    const who = hereBy.length ? (hereBy.find((m) => m.me) || hereBy[0]).color : "";
+    const cls = [
+      selfDone || hubAllDone ? "done" : partyDone && "party-done",
+      hereBy.length && "in-here",
+      id === (zk.view ?? zk.here) && "view",
+    ].filter(Boolean).join(" ");
+    const style = who ? ` style="--who:${who}"` : "";
+    const dotsHtml = hereBy.length > 1
+      ? `<span class="zk-dots">${hereBy.map((m) => `<i class="zk-dot" style="background:${m.color}"></i>`).join("")}</span>`
+      : "";
+    let marksHtml = "";
+    if (isHub) {
+      if (rocks.count > 0 && rocks.count < 3) marksHtml = `<span class="zk-prog">${rocks.count}/3</span>`;
+      else if (rocks.count >= 3) {
+        const rockClearers = [...new Set(rocks.list.flatMap((r) => r.by))];
+        marksHtml = `<i class="zk-marks">${rockClearers.map((m) => `<b style="color:${m.color}">✓</b>`).join("")}</i>`;
+      }
+    } else if (doneBy.length) {
+      marksHtml = `<i class="zk-marks">${doneBy.map((m) => `<b style="color:${m.color}">✓</b>`).join("")}</i>`;
+    }
+    const rockTip = isHub
+      ? rocks.list.map((r) => `${r.label}：${r.done ? "✓ " + r.by.map(zkLabel).join("、") : "未打"}`).join("\n")
+      : "";
+    const tip = [
+      full,
+      s ? `回家卷軸秘笈 ${s}` : "",
+      k ? `寶箱鑰匙 ${k}` : "",
+      !s && !k ? "沒有卷軸也沒有鑰匙" : "",
+      rockTip,
+      hereBy.length ? `目前在這區：${hereBy.map((m) => zkLabel(m) + (m.me ? "（你）" : "")).join("、")}` : "",
+      !isHub && doneBy.length ? `已打完：${doneBy.map((m) => zkLabel(m) + (m.me ? "（你）" : "")).join("、")}` : "",
+    ].filter(Boolean).join("\n");
+    return `<div class="zk-chip ${cls}"${style} data-zk-view="${id}" title="${zkEsc(tip + "\n雙擊：這區打完了")}">
+      <input type="checkbox" data-zk-done="${id}"${selfDone ? " checked" : ""} title="這區打完了（雙擊格子也可以）">
+      <span>${short}</span>${dotsHtml}${marksHtml}<em class="zk-gap"></em><b class="zk-k">${k ? `<img src="${zkIcon("key.png")}" alt="">` : s ? "" : '<i class="zk-none" aria-label="沒有東西">⊗</i>'}</b><b class="zk-s">${s ? `<img src="${zkIcon("scroll.png")}" alt=""><small>${s}</small>` : ""}</b></div>`;
   }).join("")}</div>`;
 }
 
-function zkTotalsHtml() {
-  const t = zkTotals(zk.done);
+function zkTotalsHtml(mini = false) {
+  const t = zkPartyTotals();
   return `<div class="zk-totals">
-    <span title="打完的區域加起來的卷軸與鑰匙">目前已收集</span>
-    <span title="打完的地圖加起來的回家卷軸秘笈"><img src="${zkIcon("scroll.png")}" alt="回家卷軸秘笈"><b>${t.s}</b>/${ZK_ALL[0]}</span>
-    <span title="打完的地圖加起來的寶箱鑰匙"><img src="${zkIcon("key.png")}" alt="寶箱鑰匙"><b>${t.k}</b>/${ZK_ALL[1]}</span>
+    <span title="整個隊伍打完的區域合計（含外區 9、13、15 區岩石，重複不累計）">目前已收集</span>
+    <span title="全隊累計的回家卷軸秘笈"><img src="${zkIcon("scroll.png")}" alt="回家卷軸秘笈"><b>${t.s}</b>/${ZK_ALL[0]}</span>
+    <span title="全隊累計的寶箱鑰匙"><img src="${zkIcon("key.png")}" alt="寶箱鑰匙"><b>${t.k}</b>/${ZK_ALL[1]}</span>
+    ${mini ? zkResetButton() : ""}
   </div>`;
 }
 
@@ -4441,10 +4538,11 @@ function zkPartyHtml() {
   if (!uploadOn) return '<p class="gq-note">沒有設定後端，不能組隊。</p>';
   const room = zk.room;
   const inParty = !!room?.party;
-  const rows = (room?.members || []).map((m) => {
-    const t = zkTotals(m.done);
+  const members = zkMembers();
+  const rows = members.map((m) => {
+    const t = zkMemberTotals(m);
     const where = m.here || "—";
-    return `<tr class="${m.me ? "me" : ""}"><td><span class="${m.host ? "host" : ""}">${zkEsc(m.name || "代碼 " + m.code)}</span></td>
+    return `<tr class="member${m.me ? " me" : ""}" style="--who:${m.color}"><td><i class="zk-dot" style="background:${m.color}"></i><span class="${m.host ? "host" : ""}">${zkEsc(zkLabel(m))}</span></td>
       <td>${zkEsc(where)}</td><td class="num">${t.s}</td><td class="num">${t.k}</td></tr>`;
   });
   return `<div class="zk-row"><span class="gq-note">我的房間代碼</span><span class="zk-code" title="給隊友輸入這組代碼，就會加進你的房間">${zk.code || "----"}</span></div>
@@ -4462,7 +4560,8 @@ function zkPartyHtml() {
 
 function zkResetButton() {
   const armed = Date.now() - zk.resetArm < 3000;
-  return `<button class="secondary${armed ? " halt" : ""}" data-zk-reset title="清空自己的進度（出到通往殘暴炎魔之門也會自動清空）">${armed ? "再按一次清空" : "重置進度"}</button>`;
+  const tip = zk.room?.party ? "清空整個隊伍的進度（隊友也會同步清空）" : "清空進度（出到通往殘暴炎魔之門也會自動清空）";
+  return `<button class="secondary${armed ? " halt" : ""}" data-zk-reset title="${tip}">${armed ? "再按一次清空" : "重置進度"}</button>`;
 }
 
 function renderZakum(force = false) {
@@ -4477,7 +4576,7 @@ function renderZakum(force = false) {
     const focused = document.activeElement?.id === "zk-join-code";
     main.innerHTML = `<div class="gq-card">${zkViewHead(false)}${zkPic()}</div>
       <div class="zk-side">
-        <div class="gq-card"><div class="zk-head"><h3>進度</h3>${zkResetButton()}</div>${zkTotalsHtml()}${zkChips()}</div>
+        <div class="gq-card"><div class="zk-head"><h3>進度</h3>${zkResetButton()}</div>${zkTotalsHtml(false)}${zkChips()}</div>
         <div class="gq-card"><h3>組隊以共享進度</h3>${zkPartyHtml()}</div>
       </div>`;
     const input = $("zk-join-code");
@@ -4498,12 +4597,22 @@ function renderZakumMini(key, force) {
   if (!zk.on) return;
   if (!force && panel.dataset.key === key) return;
   panel.dataset.key = key;
-  const mates = zkMates();
-  const party = zk.room?.party
-    ? `房間 ${zk.room.room}：` + mates.map((m) => { const t = zkTotals(m.done); return `${m.name || m.code} 卷${t.s} 鑰${t.k}${m.here ? "@" + m.here : ""}`; }).join("　")
-    : `房間代碼 ${zk.code || "----"}（組隊在主頁設定）`;
+  const members = zkMembers();
+  const partyHtml = zk.room?.party
+    ? `<span>房間 ${zkEsc(zk.room.room)}：</span>` + members.map((m) => {
+        const t = zkMemberTotals(m);
+        const label = zkLabel(m);
+        return `<span class="zk-party-mem" title="${zkEsc(label + (m.me ? "（你）" : "") + (m.here ? " @" + m.here : ""))}">`
+          + `<i class="zk-dot" style="background:${m.color}"></i>`
+          + `<b style="color:${m.color}">${zkEsc(label)}</b>`
+          + `<img class="zk-ic" src="${zkIcon("scroll.png")}" alt="卷軸">${t.s}`
+          + `<img class="zk-ic" src="${zkIcon("key.png")}" alt="鑰匙">${t.k}`
+          + (m.here ? `<small>@${zkEsc(m.here)}</small>` : "")
+          + `</span>`;
+      }).join("")
+    : `<span>房間代碼 ${zkEsc(zk.code || "----")}（組隊在主頁設定）</span>`;
   const notice = zkNoticeText();
-  panel.innerHTML = `${notice ? `<p class="zk-notice">${zkEsc(notice)}</p>` : ""}${zkTotalsHtml()}${zkViewHead(true)}${zkPic()}${zkChips()}<div class="zk-party-line" title="${zkEsc(party)}">${zkEsc(party)}</div>`;
+  panel.innerHTML = `${notice ? `<p class="zk-notice">${zkEsc(notice)}</p>` : ""}${zkTotalsHtml(true)}${zkViewHead(true)}${zkPic()}${zkChips()}<div class="zk-party-line">${partyHtml}</div>`;
 }
 
 // 雙擊區域格子＝勾「這區打完了」（再雙擊一次取消，跟按勾選框一樣）
@@ -4528,7 +4637,7 @@ function onZakumClick(e) {
   if (btn.hasAttribute("data-zk-view")) zk.view = Number(btn.dataset.zkView) === zk.here ? null : Number(btn.dataset.zkView);
   else if (btn.hasAttribute("data-zk-follow")) zk.view = null;
   else if (btn.hasAttribute("data-zk-reset")) {
-    if (Date.now() - zk.resetArm < 3000) { zk.resetArm = 0; zkReset(); }
+    if (Date.now() - zk.resetArm < 3000) { zk.resetArm = 0; zkReset(true); }
     else { zk.resetArm = Date.now(); setTimeout(() => renderZakum(), 3100); }
   } else if (btn.hasAttribute("data-zk-join")) {
     const code = (btn.ownerDocument.getElementById("zk-join-code")?.value || "").trim();
@@ -4548,12 +4657,30 @@ async function zkCall(path, extra) {
       body: JSON.stringify({ key, ...extra }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) { zk.err = data.error || `後端回應 ${res.status}`; return; }
+    if (!res.ok) {
+      // 舊後端尚未上線 /api/zakum/reset 時靜默退回同步，不顯示報錯
+      if (path === "/api/zakum/reset" && res.status === 404) { zkSyncSoon(); return; }
+      zk.err = data.error || `後端回應 ${res.status}`;
+      return;
+    }
     zk.err = "";
-    zkNotify(zk.room, data, path);
+    const prevRoom = zk.room;
+    const sameRoom = !!(prevRoom && prevRoom.room === data.room);
+    const meServer = (data.members || []).find((m) => m.me);
+    const serverReset = Number(data.reset || 0);
+    const resetHit = path === "/api/zakum/sync" && serverReset > zk.resetSeq
+      && (sameRoom || (zk.done.size > 0 && meServer && meServer.done.length === 0));
+    let resetBy = "";
+    if (resetHit) {
+      zk.done.clear();
+      zkSave();
+      resetBy = data.resetBy || "隊友";
+    }
+    zk.resetSeq = serverReset;
+    zkNotify(prevRoom, data, path, resetBy);
     zk.room = data;
     if (data.code && data.code !== zk.code) { zk.code = data.code; zkSave(); }
-    if (path !== "/api/zakum/sync") zkSyncSoon();
+    if (path !== "/api/zakum/sync" && path !== "/api/zakum/reset") zkSyncSoon();
   } catch {
     zk.err = "連不到後端，稍後會再試";
   } finally {
@@ -4561,8 +4688,8 @@ async function zkCall(path, extra) {
   }
 }
 
-// 同一間房裡多了誰、少了誰；房主解散時隊員也收到一則。自己加入、離開的那一下不提醒。
-function zkNotify(before, after, path) {
+// 同一間房裡多了誰、少了誰、或有隊友重置了全隊進度；房主解散時隊員也收到一則。自己操作的那一下不提醒。
+function zkNotify(before, after, path, resetBy = "") {
   if (!before || path !== "/api/zakum/sync") return;
   const label = (m) => m.name || `代碼 ${m.code}`;
   const others = (room) => new Map((room.members || []).filter((m) => !m.me).map((m) => [m.code, m]));
@@ -4571,6 +4698,7 @@ function zkNotify(before, after, path) {
     const was = others(before), now = others(after);
     for (const [code, m] of now) if (!was.has(code)) lines.push(`${label(m)} 加入了房間`);
     for (const [code, m] of was) if (!now.has(code)) lines.push(`${label(m)} 離開了房間`);
+    if (resetBy) lines.push(`${resetBy} 重置了全隊進度`);
   } else if (before.party && !after.party) {
     lines = ["房主離開，房間解散了"];
   }
@@ -4588,8 +4716,9 @@ function zkNoticeText() {
 
 function zkSync() {
   const who = $("id-char").textContent.trim();
-  const here = zk.here ? ZK_BY_ID.get(zk.here)[1] : zk.name.endsWith(" " + ZK_GATE) ? ZK_GATE : "";
-  return zkCall("/api/zakum/sync", { code: zk.code || undefined, name: who === "--" ? "" : who, here, done: [...zk.done] });
+  return zkCall("/api/zakum/sync", {
+    code: zk.code || undefined, name: who === "--" ? "" : who, here: zkHereShort(), done: [...zk.done], reset: zk.resetSeq,
+  });
 }
 
 function zkSchedule() {
