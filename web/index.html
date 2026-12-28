@@ -1331,15 +1331,23 @@
     body.mini:not(.gq) > .m-gq, body.mini:not(.zk) > .m-zk { display: none; }
     body.mini.gq > .m-gq, body.mini.zk > .m-zk { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
     body.mini.compact > .m-gq, body.mini.compact > .m-zk { display: none; }
-    /* 炎魔：圖片撐滿剩下的高度，視窗拉矮時跟著縮 */
+    /* 炎魔：橫向排版，圖在左邊撐滿剩下的寬高，其他資訊排在右邊一欄；視窗拉太窄就改回上下排 */
     .m-zk { overflow: hidden !important; }
+    body.mini.zk > .m-zk { flex-direction: row; gap: 8px; }
+    .m-zk .zk-info { flex: 0 0 280px; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+    .m-zk .zk-info .zk-chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    @media (max-width: 520px) {
+      body.mini.zk > .m-zk { flex-direction: column; gap: 6px; }
+      .m-zk .zk-info { flex: none; overflow: visible; }
+      .m-zk .zk-info .zk-chips { grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); }
+    }
     .m-zk h3 { margin: 0; font: 700 14px var(--body); }
     .m-zk .zk-totals { font-size: 12px; gap: 10px; }
     .m-zk .zk-totals b { font-size: 13px; }
     .m-zk .zk-totals button { margin-left: auto; padding: 1px 6px; font-size: 11px; border-width: 1px; }
-    .m-zk .zk-pic { position: relative; flex: 1 1 0; min-height: 120px; }
+    .m-zk .zk-pic { position: relative; flex: 1 1 0; min-width: 0; min-height: 120px; }
     .m-zk .zk-pic img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: contain; }
-    .m-zk .zk-chips { grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 2px; flex: none; }
+    .m-zk .zk-chips { gap: 2px; flex: none; }
     .m-zk .zk-chip { padding: 1px 3px; font-size: 10.5px; }
     .m-zk .zk-chip input, .m-zk .zk-chip .zk-s { display: none; }
     .m-zk .zk-chip .zk-k img { width: 11px; height: 11px; }
@@ -1402,7 +1410,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.69.1</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.69.2</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1932,6 +1940,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.69.2", "date": "2026-12-28", "notes": ["小浮窗的炎魔小工具改成橫向排版：地圖在左邊，收集數量、區域格子與隊友資訊排在右邊；把視窗拉窄會自動改回上下排。"]},
   {"v": "0.69.1", "date": "2026-12-27", "notes": ["炎魔小工具：已打完的區域改為直接用打完者的專屬顏色與刪除線表示，不再額外顯示勾號，格子更清爽好辨識。"]},
   {"v": "0.69.0", "date": "2026-12-27", "notes": ["炎魔小工具：組隊時每位隊員有專屬顏色，主頁與小浮窗的區域格子、打完勾選與隊友清單都依顏色區分；小浮窗底部的隊友卷軸與鑰匙改用圖示顯示。", "炎魔小工具：「目前已收集」改為統計整個隊伍打完的合計（不重複計算同一區）；任一人按下「重置進度」即同步重置全隊（小浮窗也可直接重置）。", "炎魔小工具：外區地圖的 15 個洞口加上區域編號；外區 3 顆卷軸岩石會依全隊是否進過或打完最近的區域（9、13、15 區）自動累計。", "改善地圖自動辨識速度與準確度：修復炎魔第一階段部分區域（如 10-2、16-5、14-1）換區被鎖定 60 秒與小地圖兩行文字黏在一起的問題。"]},
   {"v": "0.68.0", "date": "2026-12-27", "notes": ["紙娃娃改由台版正服（V284）直接匯入，補齊近 28 個改版新增的時裝、髮型與臉型（共 13,386 件時裝、2,380 款髮型、1,576 款臉型，包含蘿米全套等新外觀）。", "原本沒有圖、只顯示「?」或「404」底圖的項目已全數補回實圖或移除。", "所有帶特效的時裝（翅膀、光環、跟隨小物件等，共 1,610 件）全面升級為官方動作定位與前後圖層。"]},
@@ -4238,7 +4247,7 @@ function fitMiniHeight(win) {
 // 女神、炎魔小工具各用固定的大小（整個視窗含標題列的寬高），切回經驗時還原成切過去前的大小。
 // 都是從「女神／炎魔／經驗」按鈕呼叫，有使用者點擊，瀏覽器才准改大小。
 const GQ_SIZE = { width: 340, height: 400 };
-const ZK_SIZE = { width: 420, height: 520 };
+const ZK_SIZE = { width: 800, height: 370 };    // 橫向：圖在左、資訊在右
 let miniExpSize = null;
 // tool：null 是經驗介面，"gq" 女神，"zk" 炎魔
 function setMiniTool(win, tool) {
@@ -4609,7 +4618,7 @@ function renderZakumMini(key, force) {
       }).join("")
     : `<span>房間代碼 ${zkEsc(zk.code || "----")}（組隊在主頁設定）</span>`;
   const notice = zkNoticeText();
-  panel.innerHTML = `${notice ? `<p class="zk-notice">${zkEsc(notice)}</p>` : ""}${zkTotalsHtml(true)}${zkViewHead(true)}${zkPic()}${zkChips()}<div class="zk-party-line">${partyHtml}</div>`;
+  panel.innerHTML = `${zkPic()}<div class="zk-info">${notice ? `<p class="zk-notice">${zkEsc(notice)}</p>` : ""}${zkTotalsHtml(true)}${zkViewHead(true)}${zkChips()}<div class="zk-party-line">${partyHtml}</div></div>`;
 }
 
 // 雙擊區域格子＝勾「這區打完了」（再雙擊一次取消，跟按勾選框一樣）
