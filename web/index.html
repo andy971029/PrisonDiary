@@ -1326,6 +1326,9 @@
     .m-who > #m-gq-toggle, .m-who > #m-zk-toggle { flex: none; align-self: center; padding: 1px 8px;
       font: 700 11px var(--body); border-width: 1px; }
     .m-who > #m-gq-toggle { margin-left: auto; }
+    /* 切到女神或炎魔時省高度：最上面的工具列收掉，角色那一行只留切回去的「經驗」鈕 */
+    body.gq > .m-top, body.zk > .m-top, body.gq #m-zk-toggle, body.zk #m-gq-toggle { display: none; }
+    body.zk .m-who > #m-zk-toggle { margin-left: auto; }
     body.gq > .m-rate, body.gq > .bar, body.gq > .m-barline, body.gq > dl.m-facts,
     body.zk > .m-rate, body.zk > .bar, body.zk > .m-barline, body.zk > dl.m-facts,
     body.mini:not(.gq) > .m-gq, body.mini:not(.zk) > .m-zk { display: none; }
@@ -1419,7 +1422,7 @@
   <header>
     <div class="brand">
       <img class="logo" src="favicon.png" alt="">
-      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.69.3</span><small>陪你練等坐牢的好幫手</small></div>
+      <div class="mark">服刑日誌<span class="ver" id="app-version" role="button" tabindex="0" title="更新公告">v0.69.4</span><small>陪你練等坐牢的好幫手</small></div>
     </div>
     <!-- 控制鈕與讀到的角色、地圖在哪個分頁都看得到：切去查圖鑑時分享還在跑，狀態、暫停、祈禱倒數都要在手邊 -->
     <div class="controls">
@@ -1949,6 +1952,7 @@
      開頁時列出比這台瀏覽器看過的版本還新的；點標題旁的版本號看全部。後臺發的公告另外從後端抓（/api/notices）。 -->
 <script type="application/json" id="changelog">
 [
+  {"v": "0.69.4", "date": "2026-12-28", "notes": ["小浮窗切到女神或炎魔時，最上面的工具列會收起來，角色那一行只留「經驗」鈕，整個視窗更矮；按「經驗」切回去就都回來了。"]},
   {"v": "0.69.3", "date": "2026-12-28", "notes": ["小浮窗的炎魔小工具縮窄三分之一，區域格子也跟著變窄；「目前已收集」幾個字省掉，只留卷軸與鑰匙的數量。"]},
   {"v": "0.69.2", "date": "2026-12-28", "notes": ["小浮窗的炎魔小工具改成橫向排版：地圖在左邊，收集數量、區域格子與隊友資訊排在右邊；把視窗拉窄會自動改回上下排。"]},
   {"v": "0.69.1", "date": "2026-12-27", "notes": ["炎魔小工具：已打完的區域改為直接用打完者的專屬顏色與刪除線表示，不再額外顯示勾號，格子更清爽好辨識。"]},
@@ -4256,8 +4260,8 @@ function fitMiniHeight(win) {
 
 // 女神、炎魔小工具各用固定的大小（整個視窗含標題列的寬高），切回經驗時還原成切過去前的大小。
 // 都是從「女神／炎魔／經驗」按鈕呼叫，有使用者點擊，瀏覽器才准改大小。
-const GQ_SIZE = { width: 340, height: 400 };
-const ZK_SIZE = { width: 534, height: 370 };    // 橫向：圖在左、資訊在右
+const GQ_SIZE = { width: 340, height: 360 };
+const ZK_SIZE = { width: 534, height: 330 };    // 橫向：圖在左、資訊在右
 let miniExpSize = null;
 // tool：null 是經驗介面，"gq" 女神，"zk" 炎魔
 function setMiniTool(win, tool) {
