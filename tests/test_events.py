@@ -1,6 +1,7 @@
 """後端的當期活動（/api/events）：從官網導覽列一路找到機率頁、解析表格、快取與抓不到時的處理。
 
-tests/data/events/ 是 2026/12/17 那期官網的實際回應（導覽列資料檔與四頁 GetDetail）。"""
+tests/data/events/ 是 2026/12/17 那期官網的實際回應（導覽列資料檔與四頁 GetDetail），
+d20622 是 2027/1/1 開始的新年祈願星。"""
 
 from __future__ import annotations
 
@@ -109,6 +110,17 @@ class ParseTest(unittest.TestCase):
         self.assertIn("鈴鐺套裝 粉紅色", names)
         self.assertNotIn("道具名稱", names)
 
+    def test_wish_skips_guaranteed_rate_column(self):
+        out = app.parse_event_page(self.detail(20622), "wish")
+        self.assertEqual(set(out), {"wish"})
+        names = out["wish"]["names"]
+        self.assertEqual(names[0], "黑暗的氣息")
+        self.assertIn("紳士山茶花(女)", names)          # 機率格跟上一列合併
+        self.assertIn("紫兔寶寶睡襪", names)
+        self.assertNotIn("保證流星機率", names)
+        self.assertNotIn("-", names)                    # 沒有保證機率的格子，不是道具
+        self.assertEqual(out["wish"]["period"], "2027/1/1(五)00:00~2027/1/21(四)維護前")
+
     def test_event_id_only_follows_the_event_site(self):
         self.assertEqual(app._event_id("https://maplestoryclassic-event.beanfun.com/EventAd/EventAd?eventAdId=18938"), 18938)
         self.assertIsNone(app._event_id("https://evil.example/EventAd/EventAd?eventAdId=18938"))
@@ -141,6 +153,23 @@ class FeedTest(unittest.TestCase):
         clock.now = tw(2026, 12, 21, 9, 0)          # 隔天早上還是昨天 16:00 後抓的那份
         feed.get()
         self.assertEqual(len(site.calls), second)
+
+    def test_finds_wish_page_when_the_site_lists_it(self):
+        site = FakeSite()
+
+        def fetch(url: str) -> bytes:
+            raw = site(url)
+            if url.endswith(f"={app.EVENT_INDEX_ID}"):
+                page = json.loads(raw)
+                page["data"]["links"].append({"linkName": "新年祈願星", "linkType": "0",
+                                              "linkUrl": f"{app.EVENT_SITE}/EventAd/EventAd?eventAdId=20622"})
+                raw = json.dumps(page).encode("utf-8")
+            return raw
+
+        groups = app.EventFeed(fetch=fetch, clock=Clock()).get()["groups"]
+        self.assertEqual(set(groups), {"hair", "face", "shiny", "bright", "merchant", "wish"})
+        self.assertTrue(groups["wish"]["url"].endswith("eventAdId=20622"))
+        self.assertLessEqual(len(site.calls), 7)
 
     def test_falls_back_to_known_index_without_navbar(self):
         feed = app.EventFeed(fetch=FakeSite(navbar=False), clock=Clock())

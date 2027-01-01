@@ -1582,13 +1582,14 @@ EVENT_SITE = "https://maplestoryclassic-event.beanfun.com"
 EVENT_NAVBAR = "https://tw.hicdn.beanfun.com/beanfun/GamaWWW/maplestoryclassic/web/js/navbarData.js"
 EVENT_INDEX_ID = 17816
 EVENT_INDEX_LABEL = "機率商品說明"
-EVENT_PAGES = (("royal", "美容院"), ("comet", "彗星"), ("merchant", "神秘商人"))
+EVENT_PAGES = (("royal", "美容院"), ("comet", "彗星"), ("merchant", "神秘商人"),
+               ("wish", "祈願星"))
 EVENT_HOUR = 16                   # 每天台灣時間 16:00 後換新（維護多半在這之前結束）
 EVENT_TZ = 8 * 3600               # 台灣時間 UTC+8，沒有夏令時間
 EVENT_RETRY = 10 * 60             # 抓失敗的話 10 分鐘內不再去官網（有舊的就先給舊的）
 EVENT_TICK = 10 * 60              # 背景執行緒多久看一次要不要換新
 EVENT_TIMEOUT = 8
-EVENT_SKIP = {"名稱", "機率", "道具名稱", "等級", "裝備等級", "彗星碎片數量"}
+EVENT_SKIP = {"名稱", "機率", "道具名稱", "等級", "裝備等級", "彗星碎片數量", "保證流星機率", "-"}
 
 
 def _event_get(url: str) -> bytes:
@@ -1671,7 +1672,7 @@ class _EventTable(HTMLParser):
 def parse_event_page(data: dict, kind: str) -> dict[str, dict]:
     """一頁 GetDetail 的 data → {段落: {"names": [...], "period": "...", "sex"?: {名稱: [0 男／1 女]}}}。
     sex 只有皇家美髮、皇家整形有：同一個名字男女兩邊都有就是 [0, 1]。"""
-    start = {"royal": "hair", "comet": "shiny", "merchant": "merchant"}[kind]
+    start = {"royal": "hair", "comet": "shiny", "merchant": "merchant", "wish": "wish"}[kind]
     parser = _EventTable(start)
     period = ""
     for topic in data.get("topics") or []:
@@ -1708,10 +1709,10 @@ def event_boundary(now: float) -> float:
 
 
 class EventFeed:
-    """當期活動（皇家美髮、皇家整形、閃亮彗星、璀璨彗星、神秘商人）的道具名單。一天換一次：
+    """當期活動（皇家美髮、皇家整形、閃亮彗星、璀璨彗星、神秘商人、祈願星）的道具名單。一天換一次：
     上次抓的時間早於最近一次的台灣時間 16:00 就重抓（服務剛啟動時也抓）。:meth:`run` 是背景執行緒，
-    16:00 一過就自己抓，不用等有人開網頁。一次更新最多打官網 6 次（導覽列、機率商品說明、
-    可能多一頁找連結、三個機率頁），同時只有一個人在抓。"""
+    16:00 一過就自己抓，不用等有人開網頁。一次更新最多打官網 7 次（導覽列、機率商品說明、
+    可能多一頁找連結、四個機率頁），同時只有一個人在抓。"""
 
     def __init__(self, fetch=_event_get, clock=time.time) -> None:
         self.fetch = fetch
